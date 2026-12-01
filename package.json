@@ -1,0 +1,16 @@
+{
+  "name": "aipropass",
+  "version": "1.0.0",
+  "description": "AI Pro Pass on Cloudflare Pages + D1",
+  "scripts": {
+    "dev": "wrangler pages dev public --port 8788",
+    "db:init:local": "wrangler d1 execute aipropass --local --file=schema.sql",
+    "db:init": "wrangler d1 execute aipropass --remote --file=schema.sql",
+    "mock": "node test/mock-provider.cjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Pro Pass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<script src="/i18n.js"></script>
+<style>
+body{height:100dvh;overflow:hidden}
+#authView{height:100dvh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 400px at 50% 0,rgba(124,92,255,.2),transparent)}
+#authView .card{width:100%;max-width:400px}
+.authtop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tabs{display:flex;gap:6px;background:var(--bg2);padding:5px;border-radius:12px;margin:18px 0 4px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:700 14px inherit;font-family:inherit;cursor:pointer}
+.tabs button.on{background:var(--card);color:var(--text)}
+#chatView{display:none;height:100dvh;grid-template-columns:270px 1fr}
+aside{background:var(--bg2);border-inline-end:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside .head{padding:16px;display:flex;flex-direction:column;gap:12px}
+#convList{flex:1;overflow:auto;padding:0 10px}
+.conv{display:flex;align-items:center;gap:6px;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:14px;color:var(--muted)}
+.conv:hover,.conv.on{background:var(--card);color:var(--text)}
+.conv span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.conv button{background:none;border:0;color:var(--muted);cursor:pointer;opacity:0;font-size:16px}
+.conv:hover button{opacity:1}
+aside .foot{padding:14px 16px;border-top:1px solid var(--line);font-size:13px}
+.meter{margin:8px 0}
+.meter .row{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+.bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--g1),var(--g2))}
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.topbar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.topbar .sp{flex:1}
+.topbar .title{font-weight:800}
+#menuBtn{display:none}
+#msgs{flex:1;overflow:auto;padding:24px 0}
+.msg{max-width:780px;margin:0 auto 18px;padding:0 20px;display:flex;gap:12px}
+.msg .av{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:14px;font-weight:800;background:var(--card);border:1px solid var(--line)}
+.msg.assistant .av{background:linear-gradient(135deg,var(--g1),var(--g2));border:0}
+.msg .body{flex:1;min-width:0;padding-top:3px;overflow-wrap:anywhere}
+.msg .who{font-size:12px;color:var(--muted);font-weight:700;margin-bottom:2px}
+.msg .body pre{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;margin:8px 0;font-size:13px;direction:ltr;text-align:left}
+.msg .body code{background:var(--bg2);padding:1px 5px;border-radius:5px;font-size:.9em}
+.msg .body pre code{background:none;padding:0}
+.msg.error .txt{color:var(--bad)}
+.empty{max-width:640px;margin:12vh auto 0;text-align:center;padding:0 20px}
+.empty h2{margin-bottom:8px}
+.composer{padding:14px 20px 18px;border-top:1px solid var(--line)}
+.composer form{max-width:780px;margin:0 auto;display:flex;gap:10px;align-items:flex-end}
+.composer textarea{resize:none;max-height:200px;min-height:50px}
+.notice{max-width:780px;margin:0 auto 10px;padding:10px 14px;border-radius:10px;font-size:14px;display:none}
+.notice.warn{background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.35);color:var(--warn)}
+.notice.ok{background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.35);color:var(--ok)}
+.yellow{display:none;background:#facc15;color:#1a1300;padding:14px 18px;font-weight:600;font-size:14px;gap:12px;align-items:center}
+.yellow.on{display:flex}
+.yellow button{background:#1a1300;color:#facc15;border:0;border-radius:8px;padding:8px 14px;font:700 13px inherit;font-family:inherit;cursor:pointer;flex:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal.on{display:flex}
+.modal .card{width:100%;max-width:780px;max-height:90dvh;overflow:auto;position:relative}
+.modal .x{position:absolute;inset-inline-end:14px;top:10px;background:none;border:0;color:var(--muted);font-size:26px;cursor:pointer}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:16px}
+.plan{border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.plan b.price{font-size:28px}
+.plan ul{list-style:none;font-size:13px;color:var(--muted);flex:1;margin:6px 0 10px}
+.plan li{padding:3px 0}
+@media(max-width:820px){
+  #chatView{grid-template-columns:1fr}
+  aside{position:fixed;top:0;bottom:0;inset-inline-start:0;width:80%;z-index:40;transform:translateX(-100%);transition:transform .2s}
+  [dir=rtl] aside{transform:translateX(100%)}
+  aside.open,[dir=rtl] aside.open{transform:none}
+  #menuBtn{display:inline-flex}
+}
+</style>
+</head>
+<body>
+
+<div id="authView">
+  <div class="card">
+    <div class="authtop"><a class="logo" href="/"><i>✦</i><span data-brand>AI Pro Pass</span></a><select class="langsel" id="lang1" aria-label="Language"></select></div>
+    <div class="tabs"><button id="tabSignup" class="on" data-i18n="auth.signup">Sign up</button><button id="tabLogin" data-i18n="auth.login">Log in</button></div>
+    <form id="authForm">
+      <label data-i18n="auth.email">Email</label><input name="email" type="email" required autocomplete="email" dir="ltr">
+      <label data-i18n="auth.password">Password</label><input name="password" type="password" required minlength="8" autocomplete="new-password" dir="ltr">
+      <div class="err" id="authErr"></div>
+      <button class="btn btn-primary" style="width:100%" id="authBtn"></button>
+      <p class="muted" style="font-size:13px;margin-top:12px;text-align:center" id="authNote" data-i18n="auth.note"></p>
+    </form>
+  </div>
+</div>
+
+<div id="chatView">
+  <aside id="side">
+    <div class="head">
+      <a class="logo" href="/"><i>✦</i><span data-brand>AI Pro Pass</span></a>
+      <button class="btn btn-primary btn-sm" id="newChat" data-i18n="app.newChat">+ New chat</button>
+    </div>
+    <div id="convList"></div>
+    <div class="foot">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b id="planName"></b><a href="#" id="upgradeLink" style="color:var(--g2);font-weight:700;text-decoration:none"></a></div>
+      <div class="muted" id="planExp" style="font-size:12px"></div>
+      <div id="meters"></div>
+      <div style="display:flex;justify-content:space-between;margin-top:10px;gap:8px">
+        <span class="muted" id="meEmail" style="overflow:hidden;text-overflow:ellipsis;max-width:150px" dir="ltr"></span>
+        <span><a href="/admin" id="adminLink" style="display:none;margin-inline-end:8px" data-i18n="app.admin">Admin</a><a href="#" id="logout" data-i18n="app.logout">Log out</a></span>
+      </div>
+    </div>
+  </aside>
+  <main>
+    <div class="yellow" id="yellow"><span style="flex:1" id="yellowText"></span><button id="ackBtn" data-i18n="app.understand">I understand</button></div>
+    <div class="topbar">
+      <button class="btn btn-ghost btn-sm" id="menuBtn">☰</button>
+      <span class="title" data-brand>AI Pro Pass</span>
+      <div class="sp"></div>
+      <select class="langsel" id="lang2" aria-label="Language"></select>
+      <button class="btn btn-ghost btn-sm" id="plansBtn" data-i18n="app.plans">Plans</button>
+    </div>
+    <div id="msgs"></div>
+    <div class="composer">
+      <div class="notice" id="notice"></div>
+      <form id="sendForm">
+        <textarea id="input" rows="1" data-i18n-ph="app.placeholder" placeholder="Message…" required dir="auto"></textarea>
+        <button class="btn btn-primary" id="sendBtn" data-i18n="app.send">Send</button>
+      </form>
+    </div>
+  </main>
+</div>
+
+<div class="modal" id="plansModal">
+  <div class="card">
+    <button class="x" id="closePlans">×</button>
+    <h2 style="text-align:start;font-size:26px" data-i18n="plans.title">Choose your pass</h2>
+    <p class="muted" data-i18n="plans.sub"></p>
+    <div class="plans" id="planList"></div>
+    <div class="err" id="payErr"></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let PUB = null, ME = null, convId = null, busy = false, mode = "signup";
+const params = new URLSearchParams(location.search);
+const saveLang = (l) => ME ? fetch("/api/lang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: l }) }) : null;
+langSwitcher($("#lang1")); langSwitcher($("#lang2"), saveLang);
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+function md(src) {
+  return src.split(/```/).map((p, i) => i % 2
+    ? "<pre><code>" + esc(p.replace(/^[\w+-]*\n/, "")) + "</code></pre>"
+    : esc(p).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+        .replace(/^#{1,4} (.+)$/gm, "<b>$1</b>").replace(/\n/g, "<br>")).join("");
+}
+const errText = (j) => t("err." + (j && j.code)) !== "err." + (j && j.code) ? t("err." + j.code) : t("err.generic");
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(errText(j)), { status: r.status, data: j });
+  return j;
+}
+function notice(text, kind = "warn", upgrade = false) {
+  const n = $("#notice");
+  n.className = "notice " + kind;
+  n.style.display = text ? "block" : "none";
+  n.innerHTML = text ? esc(text) + (upgrade ? ` <a href="#" onclick="openPlans();return false" style="color:var(--g2);font-weight:700">${esc(t("plans.see"))}</a>` : "") : "";
+}
+
+// ---------- Auth ----------
+function setMode(m) {
+  mode = m;
+  $("#tabSignup").classList.toggle("on", m === "signup");
+  $("#tabLogin").classList.toggle("on", m === "login");
+  $("#authBtn").textContent = m === "signup" ? t("auth.create") : t("auth.login");
+  $("#authNote").style.display = m === "signup" ? "" : "none";
+  $("#authForm").password.autocomplete = m === "signup" ? "new-password" : "current-password";
+  $("#authErr").textContent = "";
+}
+$("#tabSignup").onclick = () => setMode("signup");
+$("#tabLogin").onclick = () => setMode("login");
+$("#authForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target; $("#authBtn").disabled = true;
+  try { await api("/api/" + mode, { method: "POST", body: { email: f.email.value, password: f.password.value, lang: window.LANG } }); await boot(); }
+  catch (err) { $("#authErr").textContent = err.message; }
+  $("#authBtn").disabled = false;
+};
+$("#logout").onclick = async (e) => { e.preventDefault(); await api("/api/logout", { method: "POST" }); location.href = "/"; };
+
+// ---------- Account ----------
+const planName = (p) => (p === "free" ? t("plan.free") : PUB.plans[p].name);
+function warningText(w) { return w.message.startsWith("@") ? t("warn." + w.message.slice(1)) : w.message; }
+function renderMe() {
+  $("#meEmail").textContent = ME.email;
+  $("#adminLink").style.display = ME.isAdmin ? "" : "none";
+  $("#planName").textContent = planName(ME.usage.plan);
+  $("#planExp").textContent = ME.usage.plan !== "free" && ME.planExpiresAt ? t("app.activeUntil", { date: fmtDate(ME.planExpiresAt) }) : "";
+  $("#upgradeLink").textContent = ME.usage.plan === "free" ? t("app.getPass") : t("app.addTime");
+  const u = ME.usage, pct = Math.min(100, (u.used / u.limit) * 100);
+  $("#meters").innerHTML = `<div class="meter"><div class="row"><span>${esc(t(u.period === "trial" ? "app.trial" : "app.today"))}</span><span>${u.used}/${u.limit}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+  if (ME.warning) { $("#yellowText").textContent = warningText(ME.warning); $("#yellow").classList.add("on"); }
+  if (!ME.aiReady) notice(t("err.NO_AI"));
+}
+$("#ackBtn").onclick = async () => { await api(`/api/warnings/${ME.warning.id}/ack`, { method: "POST" }); $("#yellow").classList.remove("on"); ME.warning = null; };
+
+// ---------- Conversations ----------
+async function loadConvs() {
+  const list = await api("/api/conversations");
+  $("#convList").innerHTML = list.map((c) =>
+    `<div class="conv ${c.id === convId ? "on" : ""}" data-id="${c.id}"><span dir="auto">${esc(c.title || "…")}</span><button title="${esc(t("app.delete"))}" data-del="${c.id}">×</button></div>`).join("")
+    || `<p class="muted" style="font-size:13px;padding:10px">${esc(t("app.noChats"))}</p>`;
+}
+$("#convList").onclick = async (e) => {
+  const del = e.target.dataset.del;
+  if (del) { await api("/api/conversations/" + del, { method: "DELETE" }); if (+del === convId) newChat(); return loadConvs(); }
+  const row = e.target.closest(".conv");
+  if (row) openConv(+row.dataset.id);
+};
+async function openConv(id) {
+  const c = await api("/api/conversations/" + id);
+  convId = id; $("#msgs").innerHTML = "";
+  c.messages.forEach((m) => addMsg(m.role, m.content));
+  loadConvs(); $("#side").classList.remove("open");
+}
+function newChat() {
+  convId = null;
+  $("#msgs").innerHTML = `<div class="empty"><h2>${esc(t("app.emptyTitle"))}</h2><p class="muted">${esc(t("app.emptySub"))}</p></div>`;
+  loadConvs(); $("#side").classList.remove("open");
+}
+$("#newChat").onclick = newChat;
+$("#menuBtn").onclick = () => $("#side").classList.toggle("open");
+
+function addMsg(role, text) {
+  $("#msgs").querySelector(".empty")?.remove();
+  const d = document.createElement("div");
+  d.className = "msg " + role;
+  d.innerHTML = `<div class="av">${role === "user" ? esc(t("app.you")[0]) : "✦"}</div><div class="body"><div class="who">${esc(role === "user" ? t("app.you") : PUB.brandName)}</div><div class="txt" dir="auto"></div></div>`;
+  d.querySelector(".txt").innerHTML = role === "user" ? esc(text).replace(/\n/g, "<br>") : md(text);
+  $("#msgs").appendChild(d);
+  $("#msgs").scrollTop = $("#msgs").scrollHeight;
+  return d;
+}
+
+// ---------- Send ----------
+const input = $("#input");
+input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(200, input.scrollHeight) + "px"; });
+input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#sendForm").requestSubmit(); } });
+$("#sendForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || busy) return;
+  busy = true; $("#sendBtn").disabled = true; notice("");
+  addMsg("user", text);
+  input.value = ""; input.style.height = "auto";
+  const el = addMsg("assistant", "…"), out = el.querySelector(".txt");
+  let answer = "";
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, conversationId: convId }) });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      el.remove(); notice(errText(j), "warn", j.upgrade);
+      if (r.status === 401 || j.code === "SUSPENDED") setTimeout(() => location.reload(), 1500);
+    } else {
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+      while (true) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (!line.startsWith("data: ")) continue;
+          const ev = JSON.parse(line.slice(6));
+          if (ev.conversationId && !convId) { convId = ev.conversationId; loadConvs(); }
+          if (ev.delta) { answer += ev.delta; out.innerHTML = md(answer); $("#msgs").scrollTop = $("#msgs").scrollHeight; }
+          if (ev.code) { if (answer) { notice(errText(ev)); } else { el.classList.add("error"); out.textContent = errText(ev); } }
+          if (ev.usage) { ME.usage = ev.usage; renderMe(); }
+        }
+      }
+    }
+  } catch { out.textContent = t("err.connection"); el.classList.add("error"); }
+  busy = false; $("#sendBtn").disabled = false; input.focus();
+};
+
+// ---------- Plans & payment ----------
+function openPlans() {
+  $("#planList").innerHTML = PUB.paymentsReady ? PUB.products.map((p) => {
+    const P = PUB.plans[p.plan], yearly = p.days >= 365;
+    return `<div class="plan"><span class="muted" style="font-weight:700">${esc(planName(p.plan))} — ${esc(t(yearly ? "plan.dur365" : "plan.dur30"))}</span><b class="price">$${p.priceUsd}</b>
+      <ul><li>✓ ${t("plan.fModels")}</li><li>✓ ${t("plan.fDaily", { n: P.daily })}</li>
+      ${P.advanced ? `<li>✓ ${t("plan.fAdvanced", { n: P.advanced })}</li>` : ""}
+      <li>${P.pro ? "✓ " + t("plan.fPro", { n: P.pro }) : "– " + t("plan.fNoPro")}</li></ul>
+      <button class="btn btn-primary btn-sm" data-buy="${p.id}">${esc(t("plans.pay", { price: p.priceUsd }))}</button></div>`;
+  }).join("") : `<p class="err">${esc(t("plans.notReady"))}</p>`;
+  $("#payErr").textContent = "";
+  $("#plansModal").classList.add("on");
+}
+window.openPlans = openPlans;
+$("#plansBtn").onclick = openPlans;
+$("#upgradeLink").onclick = (e) => { e.preventDefault(); openPlans(); };
+$("#closePlans").onclick = () => $("#plansModal").classList.remove("on");
+$("#planList").onclick = async (e) => {
+  const id = e.target.dataset.buy; if (!id) return;
+  const label = e.target.textContent;
+  e.target.disabled = true; e.target.textContent = t("plans.opening");
+  try { const { url } = await api("/api/pay/create", { method: "POST", body: { productId: id } }); location.href = url; }
+  catch (err) { $("#payErr").textContent = err.message; e.target.disabled = false; e.target.textContent = t("plans.tryAgain"); }
+};
+
+// After paying, the customer lands back here: wait for the confirmation, then unlock automatically.
+async function waitForPayment(orderId) {
+  notice(t("pay.waiting"));
+  const started = Date.now();
+  while (Date.now() - started < 60 * 60e3) {
+    try {
+      const s = await api("/api/pay/status/" + encodeURIComponent(orderId));
+      if (s.status === "paid") { ME = await api("/api/me"); renderMe(); notice(t("pay.done"), "ok"); return; }
+      if (["expired", "failed", "refunded"].includes(s.status)) { notice(t("pay.failed"), "warn", true); return; }
+    } catch {}
+    await new Promise((r) => setTimeout(r, Date.now() - started < 5 * 60e3 ? 4000 : 15000));
+    if (Date.now() - started > 15 * 60e3) notice(t("pay.slow"));
+  }
+}
+
+// ---------- Boot ----------
+async function boot() {
+  PUB = PUB || await api("/api/public");
+  document.querySelectorAll("[data-brand]").forEach((e) => (e.textContent = PUB.brandName));
+  document.title = PUB.brandName;
+  try { ME = await api("/api/me"); }
+  catch (err) {
+    $("#authView").style.display = "grid"; $("#chatView").style.display = "none";
+    setMode(params.has("login") || params.has("order") ? "login" : "signup");
+    if (err.data?.code === "SUSPENDED") $("#authErr").textContent = err.message;
+    return;
+  }
+  $("#authView").style.display = "none"; $("#chatView").style.display = "grid";
+  renderMe(); newChat();
+  if (params.get("order")) waitForPayment(params.get("order"));
+  if (params.get("cancelled")) notice(t("pay.cancelled"));
+  if (params.get("buy")) openPlans();
+  history.replaceState(null, "", "/app");
+}
+boot();
+</script>
+</body>
+</html>

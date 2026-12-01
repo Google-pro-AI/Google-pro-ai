@@ -1,0 +1,14 @@
+name = "aipropass"
+compatibility_date = "2026-11-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aipropass"
+database_id = "PASTE-YOUR-D1-DATABASE-ID-HERE"
+
+# Non-secret settings. Secrets (ENCRYPTION_KEY, NOWPAYMENTS_API_KEY, NOWPAYMENTS_IPN_SECRET)
+# are set in the Cloudflare dashboard, or in a local .dev.vars file for testing.
+[vars]
+ADMIN_EMAIL = "you@example.com"
+MOCK_PAY = "0"
