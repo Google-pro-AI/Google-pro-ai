@@ -6,7 +6,7 @@
 
 export default {
   brandName: "AI Pro Pass",
-  supportEmail: "support@yourdomain.com",
+  supportEmail: "support@aipropass.online",
   whatsappNumber: "212600000000", // digits only, international format
   companyName: "Your Company Name",
   companyAddress: "Your business address",
