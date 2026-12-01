@@ -7,6 +7,15 @@ import * as pay from "../../src/payments.js";
 import * as sharing from "../../src/sharing.js";
 import { difficultyScore } from "../../src/difficulty.js";
 import { LANGS } from "../../src/i18n.js";
+import { SCHEMA } from "../../src/schema.js";
+
+// Creates the database tables automatically the first time (nothing to run by hand).
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!env.DB) throw new Error("Database not connected: add the D1 binding named DB (see README).");
+  if (!schemaReady) schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q))).catch((e) => { schemaReady = null; throw e; });
+  return schemaReady;
+}
 
 const routes = [];
 const on = (method, pattern, ...handlers) => {
@@ -17,6 +26,8 @@ const on = (method, pattern, ...handlers) => {
 
 export async function onRequest(context) {
   const { request } = context;
+  try { await ensureSchema(context.env); }
+  catch (e) { console.error(e); return json({ code: "SERVER_ERROR", error: e.message }, 500); }
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api/, "") || "/";
   for (const r of routes) {
