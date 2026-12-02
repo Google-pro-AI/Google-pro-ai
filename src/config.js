@@ -18,6 +18,8 @@ export default {
     { id: "grok",    name: "Grok",    baseUrl: "https://api.x.ai/v1" },
     { id: "muse",    name: "Muse",    baseUrl: "https://api.meta.ai/v1" },
     { id: "gemini",  name: "Gemini",  baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
+    { id: "llama",   name: "Llama (Groq)", baseUrl: "https://api.groq.com/openai/v1" },
+    { id: "other",   name: "Other / OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
   ],
 
   // ---------------- Plans ----------------
