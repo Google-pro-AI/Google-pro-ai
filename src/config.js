@@ -12,14 +12,16 @@ export default {
   companyAddress: "Your business address",
 
   // AI providers you can attach APIs to (admin only — customers never see these).
+  // free: true = tried first for everyday questions. Paid ones answer hard questions
+  // (and step in when free ones fail). price = $ per 1M tokens in/out, for cost stats.
   tools: [
-    { id: "chatgpt", name: "ChatGPT", baseUrl: "https://api.openai.com/v1" },
-    { id: "claude",  name: "Claude",  baseUrl: "https://api.anthropic.com/v1" },
-    { id: "grok",    name: "Grok",    baseUrl: "https://api.x.ai/v1" },
-    { id: "muse",    name: "Muse",    baseUrl: "https://api.meta.ai/v1" },
-    { id: "gemini",  name: "Gemini",  baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
-    { id: "llama",   name: "Llama (Groq)", baseUrl: "https://api.groq.com/openai/v1" },
-    { id: "other",   name: "Other / OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+    { id: "groq",       name: "Groq (free)",        baseUrl: "https://api.groq.com/openai/v1", free: true,  price: [0, 0] },
+    { id: "openrouter", name: "OpenRouter (free)",  baseUrl: "https://openrouter.ai/api/v1",   free: true,  price: [0, 0] },
+    { id: "gemini",     name: "Gemini",             baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", free: true, price: [0, 0] },
+    { id: "chatgpt",    name: "ChatGPT (OpenAI)",   baseUrl: "https://api.openai.com/v1",      free: false, price: [0.25, 2] },
+    { id: "claude",     name: "Claude (Anthropic)", baseUrl: "https://api.anthropic.com/v1",   free: false, price: [1, 5] },
+    { id: "grok",       name: "Grok (xAI)",         baseUrl: "https://api.x.ai/v1",            free: false, price: [0.2, 0.5] },
+    { id: "muse",       name: "Muse (Meta)",        baseUrl: "https://api.meta.ai/v1",         free: false, price: [1.25, 4.25] },
   ],
 
   // ---------------- Plans ----------------
@@ -45,8 +47,8 @@ export default {
   // Raise it to save money, lower it for better quality. See src/difficulty.js.
   hardQuestionScore: 2,
   firstTokenTimeoutMs: 20000,
-  failuresBeforeCooldown: 3,
-  cooldownMinutes: 5,
+  failuresBeforeCooldown: 5,  // after 5 errors in a row an API shows "Not working"
+  cooldownMinutes: 30,        // ...and is only retried every 30 minutes
 
   // ---------------- Abuse protection ----------------
   maxMessagesPerMinute: 10,

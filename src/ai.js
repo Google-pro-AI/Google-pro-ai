@@ -106,7 +106,9 @@ async function logCall(env, ep, userId, hard, ok, info) {
 
 // Tries APIs until one answers. Throws { code: "NO_AI" } if none is set up, or the last error.
 export async function route(env, { userId, tiers, hard, messages, onDelta }) {
-  const list = orderCandidates(await enabledEndpoints(env), tiers, hard);
+  const all = await enabledEndpoints(env);
+  let list = orderCandidates(all, tiers, hard);
+  if (!list.length) list = orderCandidates(all, ["standard", "advanced", "pro"], false); // budget used up: cheapest that exists
   if (!list.length) { const e = new Error("no api"); e.code = "NO_AI"; throw e; }
   let lastErr;
   for (const ep of list) {
