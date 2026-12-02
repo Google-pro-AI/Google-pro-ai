@@ -281,9 +281,27 @@ const cleanEndpoint = (b) => ({
   is_free: b.is_free ? 1 : 0, price_in: Math.max(0, Number(b.price_in) || 0), price_out: Math.max(0, Number(b.price_out) || 0),
   priority: Math.round(Number(b.priority) || 0), enabled: b.enabled === false || b.enabled === 0 ? 0 : 1,
 });
-const validEndpoint = (e) => (!e.name || !e.model) ? "Name and model are required."
+// Key prefixes that tell us which company a key belongs to.
+const KEY_HOSTS = [
+  { prefix: "sk-or-", host: "openrouter.ai", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  { prefix: "sk-ant-", host: "api.anthropic.com", name: "Anthropic (Claude)", url: "https://api.anthropic.com/v1" },
+  { prefix: "gsk_", host: "api.groq.com", name: "Groq", url: "https://api.groq.com/openai/v1" },
+  { prefix: "xai-", host: "api.x.ai", name: "xAI (Grok)", url: "https://api.x.ai/v1" },
+  { prefix: "AIza", host: "generativelanguage.googleapis.com", name: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+];
+function keyMismatch(key, baseUrl) {
+  if (!key) return null;
+  const k = KEY_HOSTS.find((x) => key.startsWith(x.prefix));
+  if (k && !baseUrl.includes(k.host)) return `This looks like ${/^[AEIOU]/.test(k.name) ? "an" : "a"} ${k.name} key. Set the Base URL to ${k.url}`;
+  if (!k && key.startsWith("sk-") && !baseUrl.includes("api.openai.com") && !baseUrl.includes("localhost"))
+    return "This looks like an OpenAI key. Set the Base URL to https://api.openai.com/v1";
+  return null;
+}
+const validEndpoint = (e, key) => (!e.name || !e.model) ? "Name and model are required."
+  : /[@\s]/.test(e.model) ? `"${e.model}" is not a model ID (your browser may have filled in your email). Example: gpt-5-mini, llama-3.3-70b-versatile, openrouter/free`
   : !C.tools.some((t) => t.id === e.tool) ? "Pick an AI tool."
-  : !/^https?:\/\//.test(e.base_url) ? "Base URL must start with https://" : null;
+  : !/^https?:\/\//.test(e.base_url) ? "Base URL must start with https://"
+  : keyMismatch(key, e.base_url);
 
 on("GET", "/admin/apis", admin, async (ctx) => {
   const DB = ctx.env.DB, ms = L.monthStart(), day = Date.now() - 86400e3;
@@ -308,7 +326,7 @@ on("GET", "/admin/apis", admin, async (ctx) => {
 });
 on("POST", "/admin/apis", admin, async (ctx) => {
   const b = await body(ctx), e = cleanEndpoint(b);
-  const bad = validEndpoint(e) || (!b.api_key ? "API key is required." : null);
+  const bad = (!b.api_key ? "API key is required." : null) || validEndpoint(e, String(b.api_key).trim());
   if (bad) return json({ error: bad }, 400);
   const r = await ctx.env.DB.prepare(`INSERT INTO api_endpoints (name, tool, base_url, api_key_enc, model, tier, is_free, price_in, price_out, priority, enabled, created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(e.name, e.tool, e.base_url, await encrypt(ctx.env, String(b.api_key).trim()), e.model, e.tier,
@@ -319,7 +337,7 @@ on("PUT", "/admin/apis/:id", admin, async (ctx) => {
   const cur = await ctx.env.DB.prepare("SELECT * FROM api_endpoints WHERE id = ?").bind(ctx.params.id).first();
   if (!cur) return json({ error: "Not found" }, 404);
   const b = await body(ctx), e = cleanEndpoint({ ...cur, ...b });
-  const bad = validEndpoint(e);
+  const bad = validEndpoint(e, b.api_key ? String(b.api_key).trim() : null);
   if (bad) return json({ error: bad }, 400);
   const key = b.api_key ? await encrypt(ctx.env, String(b.api_key).trim()) : cur.api_key_enc;
   await ctx.env.DB.prepare(`UPDATE api_endpoints SET name=?, tool=?, base_url=?, api_key_enc=?, model=?, tier=?, is_free=?, price_in=?, price_out=?, priority=?, enabled=?, fail_count=0, cooldown_until=0 WHERE id=?`)
