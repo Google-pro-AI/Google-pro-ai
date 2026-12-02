@@ -8,6 +8,7 @@ import * as sharing from "../../src/sharing.js";
 import { difficultyScore } from "../../src/difficulty.js";
 import { LANGS } from "../../src/i18n.js";
 import { SCHEMA } from "../../src/schema.js";
+import { providerFromKey, modelCandidates } from "../../src/models.js";
 
 // Creates the database tables automatically the first time (nothing to run by hand).
 let schemaReady = null;
@@ -275,84 +276,98 @@ on("GET", "/admin/overview", admin, async (ctx) => {
   });
 });
 
-const cleanEndpoint = (b) => ({
-  name: String(b.name || "").trim().slice(0, 80), tool: String(b.tool || ""), base_url: String(b.base_url || "").trim(),
-  model: String(b.model || "").trim(), tier: ["standard", "advanced", "pro"].includes(b.tier) ? b.tier : "standard",
-  is_free: b.is_free ? 1 : 0, price_in: Math.max(0, Number(b.price_in) || 0), price_out: Math.max(0, Number(b.price_out) || 0),
-  priority: Math.round(Number(b.priority) || 0), enabled: b.enabled === false || b.enabled === 0 ? 0 : 1,
-});
-// Key prefixes that tell us which company a key belongs to.
-const KEY_HOSTS = [
-  { prefix: "sk-or-", host: "openrouter.ai", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
-  { prefix: "sk-ant-", host: "api.anthropic.com", name: "Anthropic (Claude)", url: "https://api.anthropic.com/v1" },
-  { prefix: "gsk_", host: "api.groq.com", name: "Groq", url: "https://api.groq.com/openai/v1" },
-  { prefix: "xai-", host: "api.x.ai", name: "xAI (Grok)", url: "https://api.x.ai/v1" },
-  { prefix: "AIza", host: "generativelanguage.googleapis.com", name: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
-];
-function keyMismatch(key, baseUrl) {
-  if (!key) return null;
-  const k = KEY_HOSTS.find((x) => key.startsWith(x.prefix));
-  if (k && !baseUrl.includes(k.host)) return `This looks like ${/^[AEIOU]/.test(k.name) ? "an" : "a"} ${k.name} key. Set the Base URL to ${k.url}`;
-  if (!k && key.startsWith("sk-") && !baseUrl.includes("api.openai.com") && !baseUrl.includes("localhost"))
-    return "This looks like an OpenAI key. Set the Base URL to https://api.openai.com/v1";
-  return null;
-}
-const validEndpoint = (e, key) => (!e.name || !e.model) ? "Name and model are required."
-  : /[@\s]/.test(e.model) ? `"${e.model}" is not a model ID (your browser may have filled in your email). Example: gpt-5-mini, llama-3.3-70b-versatile, openrouter/free`
-  : !C.tools.some((t) => t.id === e.tool) ? "Pick an AI tool."
-  : !/^https?:\/\//.test(e.base_url) ? "Base URL must start with https://"
-  : keyMismatch(key, e.base_url);
+// ---- AI APIs (simple: pick the AI, paste the key; the system does the rest) ----
+const toolById = (id) => C.tools.find((t) => t.id === id);
 
 on("GET", "/admin/apis", admin, async (ctx) => {
-  const DB = ctx.env.DB, ms = L.monthStart(), day = Date.now() - 86400e3;
-  const eps = (await DB.prepare("SELECT * FROM api_endpoints ORDER BY tool, priority, id").all()).results;
+  const DB = ctx.env.DB, ms = L.monthStart(), ds = L.dayStart();
+  const eps = (await DB.prepare("SELECT * FROM api_endpoints ORDER BY is_free DESC, id").all()).results;
   const stats = (await DB.prepare(`SELECT endpoint_id,
-      SUM(created_at >= ?1) calls24, SUM(ok = 1 AND created_at >= ?1) ok24,
-      SUM(created_at >= ?2) callsMonth, SUM(hard = 1 AND ok = 1 AND created_at >= ?2) hardMonth,
-      COALESCE(SUM(CASE WHEN created_at >= ?2 THEN cost_usd END),0) costMonth,
-      COALESCE(SUM(CASE WHEN created_at >= ?2 THEN COALESCE(input_tokens,0) + COALESCE(output_tokens,0) END),0) tokensMonth
-    FROM api_calls WHERE created_at >= ?3 GROUP BY endpoint_id`).bind(day, ms, Math.min(day, ms)).all()).results;
-  const lastErrs = (await DB.prepare(`SELECT endpoint_id, error, MAX(created_at) created_at FROM api_calls WHERE ok = 0 GROUP BY endpoint_id`).all()).results;
-  const t = Date.now();
+      SUM(ok = 1 AND created_at >= ?1) okToday, SUM(ok = 1 AND created_at >= ?2) okMonth,
+      COALESCE(SUM(CASE WHEN created_at >= ?2 THEN cost_usd END),0) costMonth
+    FROM api_calls WHERE created_at >= ?2 GROUP BY endpoint_id`).bind(ds, ms).all()).results;
+  const lastErrs = (await DB.prepare("SELECT endpoint_id, error, MAX(created_at) created_at FROM api_calls WHERE ok = 0 GROUP BY endpoint_id").all()).results;
   const apis = [];
   for (const e of eps) {
     let key = "••••"; try { key = mask(await decrypt(ctx.env, e.api_key_enc)); } catch {}
-    const { api_key_enc, ...rest } = e;
-    apis.push({ ...rest, key, toolName: toolName(e.tool),
-      health: e.cooldown_until > t ? { state: "cooldown", until: e.cooldown_until } : { state: e.fail_count ? "unstable" : "ok", fails: e.fail_count },
-      stats: { ...(stats.find((s) => s.endpoint_id === e.id) || {}), lastError: lastErrs.find((x) => x.endpoint_id === e.id) || null } });
+    const s = stats.find((x) => x.endpoint_id === e.id) || {};
+    apis.push({
+      id: e.id, name: e.name, tool: e.tool, toolName: (toolById(e.tool) || {}).name || e.tool, model: e.model, key,
+      free: !!e.is_free, fails: e.fail_count, avgMs: e.avg_ms,
+      status: e.fail_count >= C.failuresBeforeCooldown ? "dead" : e.fail_count > 0 ? "errors" : "ok",
+      today: s.okToday || 0, month: s.okMonth || 0, costMonth: s.costMonth || 0,
+      lastError: e.fail_count > 0 ? (lastErrs.find((x) => x.endpoint_id === e.id) || null) : null,
+    });
   }
-  return json({ apis, tools: C.tools });
+  return json({ apis, tools: C.tools.map(({ id, name }) => ({ id, name })), deadAfter: C.failuresBeforeCooldown });
 });
+
+// Add: detect the provider from the key, find a model that answers, save it only if it works.
 on("POST", "/admin/apis", admin, async (ctx) => {
-  const b = await body(ctx), e = cleanEndpoint(b);
-  const bad = (!b.api_key ? "API key is required." : null) || validEndpoint(e, String(b.api_key).trim());
-  if (bad) return json({ error: bad }, 400);
-  const r = await ctx.env.DB.prepare(`INSERT INTO api_endpoints (name, tool, base_url, api_key_enc, model, tier, is_free, price_in, price_out, priority, enabled, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(e.name, e.tool, e.base_url, await encrypt(ctx.env, String(b.api_key).trim()), e.model, e.tier,
-    e.is_free, e.price_in, e.price_out, e.priority, e.enabled, Date.now()).run();
-  return json({ ok: true, id: r.meta.last_row_id });
+  const b = await body(ctx);
+  const key = String(b.api_key || "").trim().replace(/^Bearer\s+/i, "");
+  if (!key) return json({ error: "Paste the API key." }, 400);
+  if (/\s/.test(key) || key.includes("@")) return json({ error: "That doesn't look like an API key. Copy it again from the provider's website." }, 400);
+  let toolId = String(b.tool || "");
+  const detected = providerFromKey(key);
+  const switched = detected && detected !== toolId;
+  if (detected) toolId = detected;
+  const tool = toolById(toolId);
+  if (!tool) return json({ error: "Pick an AI." }, 400);
+  const dup = (await ctx.env.DB.prepare("SELECT api_key_enc FROM api_endpoints WHERE tool = ?").bind(tool.id).all()).results;
+  for (const d of dup) { try { if ((await decrypt(ctx.env, d.api_key_enc)) === key) return json({ error: "This key is already added." }, 400); } catch {} }
+
+  const enc = await encrypt(ctx.env, key);
+  const { models, listStatus } = await modelCandidates(tool.id, tool.baseUrl, key);
+  if (listStatus === 401 || listStatus === 403)
+    return json({ error: `${tool.name} rejected this key (it's wrong, deleted or has no access). Create a new key on the provider's website and paste it again.` }, 400);
+  let lastErr = "";
+  for (const model of models) {
+    const ep = { id: 0, base_url: tool.baseUrl, api_key_enc: enc, model };
+    try {
+      const r = await ai.testEndpoint(ctx.env, ep);
+      const name = String(b.name || "").trim().slice(0, 80) || tool.name;
+      const res = await ctx.env.DB.prepare(`INSERT INTO api_endpoints (name, tool, base_url, api_key_enc, model, tier, is_free, price_in, price_out, priority, enabled, avg_ms, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,0,1,?,?)`).bind(name, tool.id, tool.baseUrl, enc, model, tool.free ? "standard" : "advanced",
+        tool.free ? 1 : 0, tool.price[0], tool.price[1], r.firstTokenMs, Date.now()).run();
+      return json({ ok: true, id: res.meta.last_row_id, model, tool: tool.name, switched, firstTokenMs: r.firstTokenMs });
+    } catch (e) {
+      lastErr = String(e.message);
+      if (/HTTP 40[13]/.test(lastErr)) break; // key problem: other models won't help
+    }
+  }
+  return json({ error: friendlyError(lastErr, tool.name) }, 400);
 });
-on("PUT", "/admin/apis/:id", admin, async (ctx) => {
-  const cur = await ctx.env.DB.prepare("SELECT * FROM api_endpoints WHERE id = ?").bind(ctx.params.id).first();
-  if (!cur) return json({ error: "Not found" }, 404);
-  const b = await body(ctx), e = cleanEndpoint({ ...cur, ...b });
-  const bad = validEndpoint(e, b.api_key ? String(b.api_key).trim() : null);
-  if (bad) return json({ error: bad }, 400);
-  const key = b.api_key ? await encrypt(ctx.env, String(b.api_key).trim()) : cur.api_key_enc;
-  await ctx.env.DB.prepare(`UPDATE api_endpoints SET name=?, tool=?, base_url=?, api_key_enc=?, model=?, tier=?, is_free=?, price_in=?, price_out=?, priority=?, enabled=?, fail_count=0, cooldown_until=0 WHERE id=?`)
-    .bind(e.name, e.tool, e.base_url, key, e.model, e.tier, e.is_free, e.price_in, e.price_out, e.priority, e.enabled, cur.id).run();
-  return json({ ok: true });
-});
+
+function friendlyError(m, toolName) {
+  if (/HTTP 401|HTTP 403|incorrect api key|invalid api key|unauthorized/i.test(m)) return `${toolName} rejected this key (wrong, deleted or no access). Create a new key and try again.`;
+  if (/HTTP 402|insufficient|quota|billing|credit/i.test(m)) return `This ${toolName} account has no credit left or reached its limit. Add credit, or use a free AI (Groq, OpenRouter, Gemini).`;
+  if (/HTTP 429|rate/i.test(m)) return `${toolName} says too many requests right now. Wait a minute and try again.`;
+  if (/timed out/i.test(m)) return `${toolName} didn't answer in time. Try again in a minute.`;
+  return `This key didn't work with ${toolName}. Details: ${m.slice(0, 160)}`;
+}
+
 on("DELETE", "/admin/apis/:id", admin, async (ctx) => {
   await ctx.env.DB.prepare("DELETE FROM api_endpoints WHERE id = ?").bind(ctx.params.id).run();
   return json({ ok: true });
 });
+// Test: success resets the error count; each failure adds one (5 in a row = "Not working").
 on("POST", "/admin/apis/:id/test", admin, async (ctx) => {
   const ep = await ctx.env.DB.prepare("SELECT * FROM api_endpoints WHERE id = ?").bind(ctx.params.id).first();
   if (!ep) return json({ error: "Not found" }, 404);
-  try { return json(await ai.testEndpoint(ctx.env, ep)); }
-  catch (e) { return json({ ok: false, error: String(e.message).slice(0, 300) }); }
+  try {
+    const r = await ai.testEndpoint(ctx.env, ep);
+    await ctx.env.DB.prepare("UPDATE api_endpoints SET fail_count = 0, cooldown_until = 0 WHERE id = ?").bind(ep.id).run();
+    return json(r);
+  } catch (e) {
+    const fails = ep.fail_count + 1;
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare("UPDATE api_endpoints SET fail_count = ?, cooldown_until = ? WHERE id = ?")
+        .bind(fails, fails >= C.failuresBeforeCooldown ? Date.now() + C.cooldownMinutes * 60e3 : 0, ep.id),
+      ctx.env.DB.prepare("INSERT INTO api_calls (endpoint_id, ok, error, created_at) VALUES (?,0,?,?)").bind(ep.id, String(e.message).slice(0, 300), Date.now()),
+    ]);
+    return json({ ok: false, error: friendlyError(String(e.message), (toolById(ep.tool) || {}).name || ep.tool) });
+  }
 });
 
 on("GET", "/admin/users", admin, async (ctx) => {
