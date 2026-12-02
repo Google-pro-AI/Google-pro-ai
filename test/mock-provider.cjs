@@ -9,6 +9,12 @@ http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", async () => {
+    const auth = req.headers.authorization || "";
+    if (auth.includes("badkey")) { res.writeHead(401); return res.end('{"error":{"message":"Incorrect API key provided"}}'); }
+    if (req.url.endsWith("/models")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ data: ["whisper-large-v3", "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "meta-llama/llama-guard-4-12b"].map((id) => ({ id })) }));
+    }
     if (!req.url.endsWith("/chat/completions")) { res.writeHead(404); return res.end(); }
     const j = JSON.parse(body || "{}");
     const model = String(j.model || "ok");
