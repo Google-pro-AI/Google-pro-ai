@@ -30,6 +30,7 @@ td .btn{padding:6px 10px;font-size:12px;border-radius:8px}
 .modal .card{width:100%;max-width:900px;max-height:90dvh;overflow:auto;position:relative}
 .modal .x{position:absolute;right:14px;top:10px;background:none;border:0;color:var(--muted);font-size:26px;cursor:pointer}
 h3{margin-bottom:10px}
+.secret{-webkit-text-security:disc;font-family:monospace}
 .wrap{max-width:1500px}
 .tbl table{font-size:13px}
 .tbl td,.tbl th{padding:9px 6px}
@@ -59,15 +60,17 @@ h3{margin-bottom:10px}
     <div class="card" style="margin-bottom:20px">
       <h3 id="formTitle">Add an API</h3>
       <p class="small">Customers never see which AI answers. <b>Normal questions</b>: free APIs first → cheapest level → fastest. <b>Hard questions</b> (code, math, long or detailed requests, or "that's wrong"): the strongest level the customer's plan still has budget for. If an API fails, the next one answers automatically.</p>
-      <form id="apiForm">
+      <form id="apiForm" autocomplete="off">
         <div class="row2">
-          <div><label>AI tool</label><select name="tool" id="toolSel"></select></div>
-          <div><label>Name (for you)</label><input name="name" placeholder="e.g. OpenAI main key" required></div>
-          <div><label>Model ID</label><input name="model" placeholder="e.g. gpt-5-mini" required></div>
+          <div><label>Provider (fills the address for you)</label><select id="provSel"></select></div>
+          <div><label>Count it as (stats only)</label><select name="tool" id="toolSel"></select></div>
+          <div><label>Name (for you)</label><input name="ep_label" placeholder="e.g. Groq free" autocomplete="off" data-lpignore="true" required></div>
           <div><label>Level</label><select name="tier"><option value="standard">Standard (fast/cheap)</option><option value="advanced">Advanced (mid)</option><option value="pro">Pro (flagship)</option></select></div>
         </div>
-        <label>Base URL</label><input name="base_url" required>
-        <label>API key <span class="small" id="keyHint"></span></label><input name="api_key" type="password" autocomplete="off" placeholder="sk-…">
+        <label>Model ID <span class="small" id="modelHint"></span></label><input name="ep_model" placeholder="e.g. llama-3.3-70b-versatile" autocomplete="off" data-lpignore="true" spellcheck="false" required>
+        <label>Base URL</label><input name="base_url" autocomplete="off" data-lpignore="true" spellcheck="false" required>
+        <label>API key <span class="small" id="keyHint"></span></label><input name="ep_secret" type="text" class="secret" autocomplete="off" data-lpignore="true" spellcheck="false" placeholder="paste the key here">
+        <div class="small" id="keyDetect" style="margin-top:6px"></div>
         <div class="row2">
           <div><label>Price input ($ / 1M tokens)</label><input name="price_in" type="number" step="0.001" min="0" value="0"></div>
           <div><label>Price output ($ / 1M tokens)</label><input name="price_out" type="number" step="0.001" min="0" value="0"></div>
@@ -143,37 +146,79 @@ async function loadOverview() {
 }
 
 // ---------- APIs ----------
+// Providers: picking one fills the Base URL and suggests a model.
+const PROVIDERS = [
+  { id: "groq", name: "Groq (free tier)", url: "https://api.groq.com/openai/v1", tool: "llama", model: "llama-3.3-70b-versatile", free: true, prefix: "gsk_", models: "console.groq.com/docs/models" },
+  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", tool: "other", model: "openrouter/free", free: true, prefix: "sk-or-", models: "openrouter.ai/models (free ones end with :free)" },
+  { id: "google", name: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", tool: "gemini", model: "gemini-3.8-flash", prefix: "AIza", models: "ai.google.dev/gemini-api/docs/models" },
+  { id: "openai", name: "OpenAI (ChatGPT)", url: "https://api.openai.com/v1", tool: "chatgpt", model: "gpt-5-mini", prefix: "sk-", models: "platform.openai.com/docs/models" },
+  { id: "anthropic", name: "Anthropic (Claude)", url: "https://api.anthropic.com/v1", tool: "claude", model: "", prefix: "sk-ant-", models: "docs.anthropic.com → Models" },
+  { id: "xai", name: "xAI (Grok)", url: "https://api.x.ai/v1", tool: "grok", model: "", prefix: "xai-", models: "docs.x.ai → Models" },
+  { id: "meta", name: "Meta (Muse)", url: "https://api.meta.ai/v1", tool: "muse", model: "muse-spark-1.3", prefix: "", models: "your Meta developer dashboard" },
+  { id: "custom", name: "Other (type the address)", url: "", tool: "other", model: "", prefix: "", models: "the provider's docs" },
+];
 function fillToolSelect() {
   $("#toolSel").innerHTML = TOOLS.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+  $("#provSel").innerHTML = PROVIDERS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
 }
-$("#toolSel").onchange = () => {
-  const t = TOOLS.find((x) => x.id === $("#toolSel").value);
-  const bu = $("#apiForm").base_url;
-  if (!editing && (!bu.value || TOOLS.some((x) => x.baseUrl === bu.value))) bu.value = t.baseUrl;
-};
+function applyProvider(keepModel) {
+  const p = PROVIDERS.find((x) => x.id === $("#provSel").value), f = $("#apiForm");
+  f.base_url.value = p.url; f.tool.value = p.tool;
+  if (!keepModel) f.ep_model.value = p.model;
+  f.ep_model.placeholder = p.model || "copy the model ID from the provider";
+  $("#modelHint").textContent = `(find model IDs at ${p.models})`;
+  if (!editing) f.is_free.checked = !!p.free;
+}
+$("#provSel").onchange = () => applyProvider(false);
+// Recognise the key and switch to the right provider automatically.
+function detectKey() {
+  const k = $("#apiForm").ep_secret.value.trim(), out = $("#keyDetect");
+  if (!k) { out.textContent = ""; return; }
+  const p = PROVIDERS.filter((x) => x.prefix && k.startsWith(x.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  if (!p) { out.textContent = ""; return; }
+  if ($("#provSel").value !== p.id) { $("#provSel").value = p.id; applyProvider(false); }
+  out.innerHTML = `<span class="pos">✓ This is ${/^[AEIOU]/.test(p.name) ? "an" : "a"} ${esc(p.name)} key, so the address was set for you.</span>`;
+}
+document.addEventListener("input", (e) => { if (e.target.name === "ep_secret") detectKey(); });
 function resetForm() {
   editing = null; $("#apiForm").reset();
   $("#formTitle").textContent = "Add an API"; $("#apiSave").textContent = "Add API";
-  $("#apiCancel").hidden = true; $("#keyHint").textContent = ""; $("#apiErr").textContent = "";
-  $("#toolSel").onchange();
+  $("#apiCancel").hidden = true; $("#keyHint").textContent = ""; $("#apiErr").textContent = ""; $("#keyDetect").textContent = "";
+  $("#provSel").value = PROVIDERS[0].id; applyProvider(false);
 }
 $("#apiCancel").onclick = resetForm;
 $("#apiForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
-  const body = { tool: f.tool.value, name: f.name.value, model: f.model.value, tier: f.tier.value, base_url: f.base_url.value,
-    api_key: f.api_key.value, price_in: f.price_in.value, price_out: f.price_out.value, priority: f.priority.value, is_free: f.is_free.checked };
+  const body = { tool: f.tool.value, name: f.ep_label.value, model: f.ep_model.value.trim(), tier: f.tier.value, base_url: f.base_url.value.trim(),
+    api_key: f.ep_secret.value.trim(), price_in: f.price_in.value, price_out: f.price_out.value, priority: f.priority.value, is_free: f.is_free.checked };
+  $("#apiErr").textContent = "";
   try {
+    let id = editing;
     if (editing) await api("/api/admin/apis/" + editing, { method: "PUT", body });
-    else await api("/api/admin/apis", { method: "POST", body });
-    resetForm(); loadApis();
+    else id = (await api("/api/admin/apis", { method: "POST", body })).id;
+    resetForm();
+    $("#apiErr").innerHTML = '<span class="muted">Saved. Testing it now…</span>';
+    const r = await api(`/api/admin/apis/${id}/test`, { method: "POST" }).catch((err) => ({ ok: false, error: err.message }));
+    $("#apiErr").innerHTML = r.ok ? `<span class="pos">✅ Works! It answered in ${(r.firstTokenMs / 1000).toFixed(1)}s.</span>`
+      : `❌ Saved, but the test failed: ${esc(explainError(r.error))}`;
+    loadApis();
   } catch (err) { $("#apiErr").textContent = err.message; }
 };
+// Turns provider error messages into plain advice.
+function explainError(m = "") {
+  if (/401|incorrect api key|invalid api key|unauthorized|invalid x-api-key/i.test(m)) return "The API key was rejected. Check that you copied the whole key, that it belongs to this provider, and that it hasn't been deleted. " + m.slice(0, 120);
+  if (/404|not found|does not exist/i.test(m)) return "The model ID doesn't exist for this provider. Copy the exact model ID from the provider's model list. " + m.slice(0, 120);
+  if (/402|insufficient|quota|billing|credit/i.test(m)) return "The account has no credit or has hit its limit. Add credit or use a free model. " + m.slice(0, 120);
+  if (/429|rate/i.test(m)) return "Too many requests right now (rate limit). Try again in a minute. " + m.slice(0, 120);
+  if (/timed out/i.test(m)) return "The provider didn't answer in time. " + m;
+  return m;
+}
 let API_ROWS = [];
 async function loadApis() {
   const d = await api("/api/admin/apis");
   TOOLS = d.tools; API_ROWS = d.apis;
-  if (!$("#toolSel").options.length) { fillToolSelect(); $("#toolSel").onchange(); }
+  if (!$("#toolSel").options.length) { fillToolSelect(); resetForm(); }
   const tierName = { standard: "Standard", advanced: "Advanced", pro: "Pro" };
   const statusCell = (a) => {
     if (!a.enabled) return '<span class="dot" style="background:var(--muted)"></span>Off';
@@ -214,7 +259,7 @@ $("#apis").onclick = async (e) => {
     const r = await api(`/api/admin/apis/${id}/test`, { method: "POST" }).catch((err) => ({ ok: false, error: err.message }));
     b.disabled = false; b.textContent = r.ok ? `✅ ${(r.firstTokenMs / 1000).toFixed(2)}s` : "❌ Failed";
     b.title = r.ok ? r.reply : r.error;
-    if (!r.ok) alertBox(`Test failed for "${a.name}": ${r.error}`);
+    if (!r.ok) alertBox(`Test failed for "${a.name}": ${explainError(r.error)}`);
   }
   if (b.dataset.toggle) { await api("/api/admin/apis/" + id, { method: "PUT", body: { enabled: !a.enabled } }); loadApis(); }
   if (b.dataset.del) {
@@ -223,8 +268,10 @@ $("#apis").onclick = async (e) => {
   }
   if (b.dataset.edit) {
     editing = a.id; const f = $("#apiForm");
-    f.tool.value = a.tool; f.name.value = a.name; f.model.value = a.model; f.tier.value = a.tier; f.base_url.value = a.base_url;
-    f.api_key.value = ""; f.price_in.value = a.price_in; f.price_out.value = a.price_out; f.priority.value = a.priority; f.is_free.checked = !!a.is_free;
+    const prov = PROVIDERS.find((p) => p.url && a.base_url.startsWith(p.url)) || PROVIDERS.find((p) => p.id === "custom");
+    $("#provSel").value = prov.id; applyProvider(true);
+    f.tool.value = a.tool; f.ep_label.value = a.name; f.ep_model.value = a.model; f.tier.value = a.tier; f.base_url.value = a.base_url;
+    f.ep_secret.value = ""; $("#keyDetect").textContent = ""; f.price_in.value = a.price_in; f.price_out.value = a.price_out; f.priority.value = a.priority; f.is_free.checked = !!a.is_free;
     $("#keyHint").textContent = `(current: ${a.key} — leave empty to keep it)`;
     $("#formTitle").textContent = "Edit API: " + a.name; $("#apiSave").textContent = "Save changes"; $("#apiCancel").hidden = false;
     window.scrollTo({ top: 0, behavior: "smooth" });
