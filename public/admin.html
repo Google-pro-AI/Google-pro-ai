@@ -98,10 +98,11 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const money = (n, d = 2) => { n = Number(n || 0); return "$" + (n > 0 && n < 0.01 ? n.toFixed(4) : n.toFixed(d)); };
 const date = (t) => t ? new Date(t).toLocaleString() : "–";
-let PUB, TOOLS = [], editing = null;
+let PUB, TOOLS = [], editing = null, lastDetails = [];
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const j = await r.json().catch(() => ({}));
+  lastDetails = j.details || [];
   if (!r.ok) throw new Error(j.error || j.code || "Error " + r.status);
   return j;
 }
@@ -161,7 +162,10 @@ $("#apiForm").onsubmit = async (e) => {
     f.ep_label.value = ""; f.ep_secret.value = "";
     $("#apiErr").innerHTML = `<span class="pos">✅ Added and working${r.switched ? ` (this was a <b>${esc(r.tool)}</b> key, so it was added as ${esc(r.tool)})` : ""}. It answered in ${(r.firstTokenMs / 1000).toFixed(1)}s.</span>`;
     loadApis();
-  } catch (err) { $("#apiErr").textContent = "❌ " + err.message; }
+  } catch (err) {
+    $("#apiErr").textContent = "❌ " + err.message;
+    if (lastDetails.length) $("#apiErr").insertAdjacentHTML("beforeend", `<div class="small" style="margin-top:6px">What was tried:<br>${lastDetails.map(esc).join("<br>")}</div>`);
+  }
   btn.disabled = false; btn.textContent = "Add & test";
 };
 $("#apis").onclick = async (e) => {
