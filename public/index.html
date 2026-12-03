@@ -87,10 +87,9 @@
   <div class="fgrid">
     <div><a class="logo" href="/"><i>✦</i><span data-brand>AI Pro Pass</span></a><p style="margin-top:12px" data-i18n="footer.tagline"></p></div>
     <div><h5 data-i18n="footer.product">Product</h5><ul><li><a href="#pricing" data-i18n="nav.pricing">Pricing</a></li><li><a href="/app" data-i18n="footer.openApp">Open app</a></li><li><a href="#faq" data-i18n="nav.faq">FAQ</a></li></ul></div>
-    <div><h5 data-i18n="footer.contact">Contact</h5><ul><li><a data-email href="#">support@yourdomain.com</a></li><li><a class="js-wa" href="#" target="_blank" rel="noopener" data-i18n="footer.whatsapp">WhatsApp support</a></li></ul></div>
+    <div><h5 data-i18n="footer.contact">Contact</h5><ul><li><a data-email href="mailto:support@aipropass.online">support@aipropass.online</a></li></ul></div>
   </div>
   <div class="legal">
-    <p><b data-company>Your Company Name</b> — <span data-address>Your business address</span></p>
     <p data-i18n="footer.notice"></p>
     <p>© <span id="yr"></span> <span data-brand>AI Pro Pass</span>. <span data-i18n="footer.rights">All rights reserved.</span></p>
   </div>
@@ -102,9 +101,8 @@
   document.getElementById("yr").textContent = new Date().getFullYear();
   const C = await fetch("/api/public").then((r) => r.json());
   const fill = (sel, v) => document.querySelectorAll(sel).forEach((e) => (e.textContent = v));
-  fill("[data-brand]", C.brandName); fill("[data-company]", C.companyName); fill("[data-address]", C.companyAddress);
+  fill("[data-brand]", C.brandName);
   document.querySelectorAll("[data-email]").forEach((a) => { a.textContent = C.supportEmail; a.href = "mailto:" + C.supportEmail; });
-  document.querySelectorAll(".js-wa").forEach((a) => (a.href = "https://wa.me/" + C.whatsappNumber));
 
   const planName = (p) => `<bdi>${p === "free" ? t("plan.free") : C.plans[p].name}</bdi>`;
   const feat = (plan) => {

@@ -1,0 +1,6 @@
+# Local testing only. Copy to .dev.vars. In production these are set in the Cloudflare dashboard.
+ENCRYPTION_KEY=change-me-to-a-long-random-string
+ADMIN_EMAIL=you@example.com
+MOCK_PAY=1
+NOWPAYMENTS_API_KEY=
+NOWPAYMENTS_IPN_SECRET=
