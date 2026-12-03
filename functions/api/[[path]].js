@@ -50,7 +50,7 @@ export async function onRequest(context) {
       return res;
     } catch (e) {
       console.error(path, e.stack || e);
-      return err("SERVER_ERROR", 500);
+      return err("SERVER_ERROR", 500, { error: String(e.message || e).slice(0, 200) });
     }
   }
   return err("NOT_FOUND", 404);
@@ -161,7 +161,7 @@ on("POST", "/verify/resend", async (ctx) => {
   const token = u.verify_token || randomHex(24);
   await ctx.env.DB.prepare("UPDATE users SET verify_token = ?, verify_sent_at = ? WHERE id = ?").bind(token, Date.now(), u.id).run();
   try { await sendEmail(ctx.env, { to: u.email, ...confirmEmail(u.lang || "en", `${baseUrl(ctx)}/api/verify?token=${token}`) }); }
-  catch (e) { console.error("resend email failed:", e.message); return err("EMAIL_FAILED", 502); }
+  catch (e) { console.error("resend email failed:", e.message); return err("EMAIL_FAILED", 502, { error: e.message.slice(0, 300) }); }
   return json({ ok: true });
 });
 
@@ -181,9 +181,9 @@ on("POST", "/promo/redeem", auth, async (ctx) => {
   if (!take.meta.changes) return err("PROMO_LIMIT");
   try { await DB.prepare("INSERT INTO promo_redemptions (code_id, user_id, created_at) VALUES (?,?,?)").bind(p.id, u.id, Date.now()).run(); }
   catch { await DB.prepare("UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ?").bind(p.id).run(); return err("PROMO_USED"); }
-  // Add the free days. Someone already on a higher plan keeps it.
+  // Add the free days to the customer's current plan (Basic for people with no plan yet).
   const cur = L.currentPlan(u);
-  const plan = PLAN_RANK[cur] > PLAN_RANK[p.plan] ? cur : p.plan;
+  const plan = cur === "free" ? "basic" : cur;
   await pay.extendPlan(env, u.id, { plan, days: p.days });
   await DB.prepare("INSERT INTO payments (user_id, order_id, method, product_id, amount_usd, status, created_at, paid_at) VALUES (?,?,?,?,?,?,?,?)")
     .bind(u.id, `P${u.id}${randomHex(5)}`, "promo", `${p.code} (+${p.days}d ${plan})`, 0, "paid", Date.now(), Date.now()).run();
@@ -206,7 +206,7 @@ on("GET", "/me", auth, async (ctx) => {
   return json({
     email: u.email, isAdmin: isAdmin(env, u), plan: L.currentPlan(u), planExpiresAt: u.plan_expires_at,
     usage: await L.usageSummary(env, u), warning: warning || null, aiReady: ready,
-    emailVerified: !!u.email_verified,
+    emailVerified: !!u.email_verified, hadPass: u.plan !== "free" && !!u.plan_expires_at,
   });
 });
 on("POST", "/warnings/:id/ack", auth, async (ctx) => {
@@ -433,6 +433,19 @@ on("POST", "/admin/apis/:id/test", admin, async (ctx) => {
   }
 });
 
+on("POST", "/admin/test-email", admin, async (ctx) => {
+  if (!emailReady(ctx.env)) return json({ ok: false, error: "RESEND_API_KEY is not set in Cloudflare (Settings → Variables and Secrets), or the site wasn't redeployed after adding it." });
+  try {
+    await sendEmail(ctx.env, { to: ctx.user.email, ...confirmEmail("en", `${baseUrl(ctx)}/app`) });
+    return json({ ok: true, to: ctx.user.email, from: ctx.env.EMAIL_FROM || `${C.brandName} <no-reply@aipropass.online>` });
+  } catch (e) { return json({ ok: false, error: e.message }); }
+});
+// Admin: confirm a customer's email by hand (if their email never arrives).
+on("POST", "/admin/users/:id/verify", admin, async (ctx) => {
+  await ctx.env.DB.prepare("UPDATE users SET email_verified = 1, verify_token = NULL WHERE id = ?").bind(ctx.params.id).run();
+  return json({ ok: true });
+});
+
 on("GET", "/admin/promos", admin, async (ctx) => json((await ctx.env.DB.prepare("SELECT * FROM promo_codes ORDER BY id DESC").all()).results));
 on("POST", "/admin/promos", admin, async (ctx) => {
   const b = await body(ctx);
@@ -440,7 +453,7 @@ on("POST", "/admin/promos", admin, async (ctx) => {
   if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return json({ error: "Code must be 3–30 letters or numbers (no spaces)." }, 400);
   const days = Math.round(Number(b.days) || 0);
   if (days < 1 || days > 3650) return json({ error: "Free days must be between 1 and 3650." }, 400);
-  const plan = ["basic", "plus"].includes(b.plan) ? b.plan : "basic";
+  const plan = "any"; // free days go to whatever plan the customer has
   const maxUses = Math.max(0, Math.round(Number(b.max_uses) || 0));
   const expires = b.expires ? Date.parse(b.expires + "T23:59:59Z") : null;
   if (await ctx.env.DB.prepare("SELECT 1 FROM promo_codes WHERE code = ?").bind(code).first()) return json({ error: "This code already exists." }, 400);

@@ -107,6 +107,10 @@ en: {
   "err.PROMO_EXPIRED": "This code has expired.",
   "err.PROMO_USED": "You have already used this code.",
   "err.PROMO_LIMIT": "This code has reached its maximum number of uses.",
+  "renew.soon": "⏳ Your pass ends on {date}. Days left: {n}. Renew now to keep chatting without interruption.",
+  "renew.today": "⏳ Your pass ends today ({date}). Renew now to keep chatting without interruption.",
+  "renew.expired": "Your pass has expired. Renew it to keep chatting.",
+  "renew.button": "Renew now",
 },
 
 fr: {
@@ -211,6 +215,10 @@ fr: {
   "err.PROMO_EXPIRED": "Ce code a expiré.",
   "err.PROMO_USED": "Vous avez déjà utilisé ce code.",
   "err.PROMO_LIMIT": "Ce code a atteint son nombre maximal d'utilisations.",
+  "renew.soon": "⏳ Votre pass se termine le {date}. Jours restants : {n}. Renouvelez-le maintenant pour continuer sans interruption.",
+  "renew.today": "⏳ Votre pass se termine aujourd'hui ({date}). Renouvelez-le maintenant pour continuer sans interruption.",
+  "renew.expired": "Votre pass a expiré. Renouvelez-le pour continuer à discuter.",
+  "renew.button": "Renouveler",
 },
 
 es: {
@@ -315,6 +323,10 @@ es: {
   "err.PROMO_EXPIRED": "Este código ha caducado.",
   "err.PROMO_USED": "Ya usaste este código.",
   "err.PROMO_LIMIT": "Este código alcanzó su número máximo de usos.",
+  "renew.soon": "⏳ Tu pase termina el {date}. Días restantes: {n}. Renuévalo ahora para seguir sin interrupciones.",
+  "renew.today": "⏳ Tu pase termina hoy ({date}). Renuévalo ahora para seguir sin interrupciones.",
+  "renew.expired": "Tu pase ha caducado. Renuévalo para seguir chateando.",
+  "renew.button": "Renovar ahora",
 },
 
 tr: {
@@ -419,6 +431,10 @@ tr: {
   "err.PROMO_EXPIRED": "Bu kodun süresi dolmuş.",
   "err.PROMO_USED": "Bu kodu zaten kullandın.",
   "err.PROMO_LIMIT": "Bu kod maksimum kullanım sayısına ulaştı.",
+  "renew.soon": "⏳ Paketin {date} tarihinde bitiyor. Kalan gün: {n}. Kesintisiz devam etmek için şimdi yenile.",
+  "renew.today": "⏳ Paketin bugün bitiyor ({date}). Kesintisiz devam etmek için şimdi yenile.",
+  "renew.expired": "Paketinin süresi doldu. Sohbete devam etmek için yenile.",
+  "renew.button": "Şimdi yenile",
 },
 
 pt: {
@@ -523,6 +539,10 @@ pt: {
   "err.PROMO_EXPIRED": "Este código expirou.",
   "err.PROMO_USED": "Você já usou este código.",
   "err.PROMO_LIMIT": "Este código atingiu o número máximo de usos.",
+  "renew.soon": "⏳ Seu passe termina em {date}. Dias restantes: {n}. Renove agora para continuar sem interrupções.",
+  "renew.today": "⏳ Seu passe termina hoje ({date}). Renove agora para continuar sem interrupções.",
+  "renew.expired": "Seu passe expirou. Renove para continuar conversando.",
+  "renew.button": "Renovar agora",
 },
 
 ar: {
@@ -627,6 +647,10 @@ ar: {
   "err.PROMO_EXPIRED": "انتهت صلاحية هذا الرمز.",
   "err.PROMO_USED": "لقد استخدمت هذا الرمز من قبل.",
   "err.PROMO_LIMIT": "وصل هذا الرمز إلى الحد الأقصى لعدد الاستخدامات.",
+  "renew.soon": "⏳ تنتهي باقتك في {date}. الأيام المتبقية: {n}. جدّدها الآن لتواصل دون انقطاع.",
+  "renew.today": "⏳ تنتهي باقتك اليوم ({date}). جدّدها الآن لتواصل دون انقطاع.",
+  "renew.expired": "انتهت صلاحية باقتك. جدّدها لمواصلة المحادثة.",
+  "renew.button": "جدّد الآن",
 },
 
 ru: {
@@ -731,6 +755,10 @@ ru: {
   "err.PROMO_EXPIRED": "Срок действия кода истёк.",
   "err.PROMO_USED": "Вы уже использовали этот код.",
   "err.PROMO_LIMIT": "Этот код использован максимальное количество раз.",
+  "renew.soon": "⏳ Ваш пропуск заканчивается {date}. Осталось дней: {n}. Продлите сейчас, чтобы пользоваться без перерыва.",
+  "renew.today": "⏳ Ваш пропуск заканчивается сегодня ({date}). Продлите сейчас, чтобы пользоваться без перерыва.",
+  "renew.expired": "Срок действия пропуска истёк. Продлите его, чтобы продолжить общение.",
+  "renew.button": "Продлить",
 },
 };
 

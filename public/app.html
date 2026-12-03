@@ -10,7 +10,7 @@
 <script src="/i18n.js"></script>
 <style>
 body{height:100dvh;overflow:hidden}
-#authView{height:100dvh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 400px at 50% 0,rgba(124,92,255,.2),transparent)}
+#authView{height:100dvh;display:none;place-items:center;padding:20px;background:radial-gradient(700px 400px at 50% 0,rgba(124,92,255,.2),transparent)}
 #authView .card{width:100%;max-width:400px}
 .authtop{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .tabs{display:flex;gap:6px;background:var(--bg2);padding:5px;border-radius:12px;margin:18px 0 4px}
@@ -57,6 +57,9 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .yellow.on{display:flex}
 .verify{display:none;background:rgba(34,211,238,.12);border-bottom:1px solid rgba(34,211,238,.35);color:var(--text);padding:12px 18px;font-size:14px;gap:12px;align-items:center}
 .verify.on{display:flex}
+.renew{display:none;background:rgba(251,191,36,.12);border-bottom:1px solid rgba(251,191,36,.4);color:var(--text);padding:12px 18px;font-size:14px;gap:12px;align-items:center}
+.renew.on{display:flex}
+.renew button{background:var(--warn);color:#1a1300;border:0;border-radius:8px;padding:8px 14px;font:700 13px inherit;font-family:inherit;cursor:pointer;flex:none}
 .verify button{background:var(--g2);color:#04131a;border:0;border-radius:8px;padding:8px 14px;font:700 13px inherit;font-family:inherit;cursor:pointer;flex:none}
 .promo{display:flex;gap:8px;margin-top:18px;align-items:center;flex-wrap:wrap}
 .promo input{flex:1;min-width:160px;text-transform:uppercase}
@@ -113,6 +116,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
     </div>
   </aside>
   <main>
+    <div class="renew" id="renewBar"><span style="flex:1" id="renewText" dir="auto"></span><button id="renewBtn" data-i18n="renew.button">Renew now</button></div>
     <div class="verify" id="verifyBar"><span style="flex:1" id="verifyText" dir="auto"></span><button id="resendBtn" data-i18n="verify.resend">Resend email</button></div>
     <div class="yellow" id="yellow"><span style="flex:1" id="yellowText"></span><button id="ackBtn" data-i18n="app.understand">I understand</button></div>
     <div class="topbar">
@@ -163,7 +167,7 @@ function md(src) {
     : esc(p).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
         .replace(/^#{1,4} (.+)$/gm, "<b>$1</b>").replace(/\n/g, "<br>")).join("");
 }
-const errText = (j) => t("err." + (j && j.code)) !== "err." + (j && j.code) ? t("err." + j.code) : t("err.generic");
+const errText = (j) => t("err." + (j && j.code)) !== "err." + (j && j.code) ? t("err." + j.code) : t("err.generic") + (j && j.error ? ` (${j.error})` : j && j.code ? ` (${j.code})` : "");
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const j = await r.json().catch(() => ({}));
@@ -211,6 +215,16 @@ function renderMe() {
   $("#meters").innerHTML = `<div class="meter"><div class="row"><span>${esc(t(u.period === "trial" ? "app.trial" : "app.today"))}</span><span>${u.used}/${u.limit}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
   if (ME.warning) { $("#yellowText").textContent = warningText(ME.warning); $("#yellow").classList.add("on"); }
   if (!ME.aiReady) notice(t("err.NO_AI"));
+  // Renewal reminder: last 5 days of a pass, and after it has expired. Disappears once renewed.
+  const left = ME.planExpiresAt ? ME.planExpiresAt - Date.now() : 0;
+  let renew = "";
+  if (ME.usage.plan !== "free" && left > 0 && left <= 5 * 86400e3) {
+    const n = Math.ceil(left / 86400e3);
+    renew = left < 86400e3 && new Date(ME.planExpiresAt).toDateString() === new Date().toDateString()
+      ? t("renew.today", { date: fmtDate(ME.planExpiresAt) }) : t("renew.soon", { date: fmtDate(ME.planExpiresAt), n });
+  } else if (ME.usage.plan === "free" && ME.hadPass && left <= 0) renew = t("renew.expired");
+  $("#renewBar").classList.toggle("on", !!renew);
+  $("#renewText").textContent = renew;
   $("#verifyBar").classList.toggle("on", !ME.emailVerified);
   if (!ME.emailVerified) $("#verifyText").textContent = t("verify.banner", { email: ME.email });
 }
@@ -309,6 +323,7 @@ function openPlans() {
 }
 window.openPlans = openPlans;
 $("#plansBtn").onclick = openPlans;
+$("#renewBtn").onclick = openPlans;
 $("#upgradeLink").onclick = (e) => { e.preventDefault(); openPlans(); };
 $("#closePlans").onclick = () => $("#plansModal").classList.remove("on");
 $("#planList").onclick = async (e) => {

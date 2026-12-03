@@ -52,6 +52,12 @@ h3{margin-bottom:10px}
   <!-- OVERVIEW -->
   <div class="pane on" id="p-overview">
     <div class="kpis" id="kpis"></div>
+    <div class="card" style="margin-bottom:20px;max-width:720px">
+      <h3>Email check</h3>
+      <p class="small">Sends a test confirmation email to your admin address and shows exactly what Resend answered.</p>
+      <button class="btn btn-ghost btn-sm" id="testEmailBtn">Send me a test email</button>
+      <div id="testEmailMsg" style="margin-top:10px;font-size:14px"></div>
+    </div>
     <h3>Who answered this month (customers never see this)</h3>
     <div class="card tbl"><table id="byTool"></table></div>
   </div>
@@ -90,12 +96,11 @@ h3{margin-bottom:10px}
   <div class="pane" id="p-promos">
     <div class="card" style="margin-bottom:20px;max-width:720px">
       <h3>Create a promo code</h3>
-      <p class="small">Customers type the code in <b>Plans → Have a promo code?</b> and get free days. Each customer can use a code once. Someone already on a higher plan keeps their plan and just gets the extra days.</p>
+      <p class="small">Customers type the code in <b>Plans → Have a promo code?</b> and the free days are added to <b>whatever plan they have</b> (Basic, Plus or yearly). Customers without a plan get Basic. Each customer can use a code once.</p>
       <form id="promoForm" autocomplete="off">
         <div class="row2">
           <div><label>Code</label><input name="code" placeholder="e.g. FREEMONTH" style="text-transform:uppercase" required></div>
           <div><label>Free days</label><input name="days" type="number" min="1" value="30" required></div>
-          <div><label>Plan</label><select name="plan"><option value="basic">Basic</option><option value="plus">Plus</option></select></div>
         </div>
         <div class="row2">
           <div><label>Max uses <span class="small">(0 = unlimited)</span></label><input name="max_uses" type="number" min="0" value="100"></div>
@@ -155,6 +160,15 @@ async function loadOverview() {
   ].map(([l, v]) => `<div class="card kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
   $("#byTool").innerHTML = "<tr><th>AI</th><th>Level</th><th>Messages</th><th>Share</th><th>AI cost</th></tr>" + (s.byTool.map((r) => `<tr><td>${esc(r.toolName)}</td><td>${esc(r.tier)}</td><td>${r.n}</td><td>${s.messagesMonth ? Math.round(r.n / s.messagesMonth * 100) : 0}%</td><td>${money(r.cost, 3)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">No messages yet.</td></tr>');
 }
+
+// ---------- Email check ----------
+$("#testEmailBtn").onclick = async () => {
+  const b = $("#testEmailBtn"), m = $("#testEmailMsg");
+  b.disabled = true; m.textContent = "Sending…";
+  const r = await api("/api/admin/test-email", { method: "POST" }).catch((e) => ({ ok: false, error: e.message }));
+  m.innerHTML = r.ok ? `<span class="pos">✅ Sent to ${esc(r.to)} from ${esc(r.from)}. Check that inbox (and spam).</span>` : `<span class="neg">❌ ${esc(r.error)}</span>`;
+  b.disabled = false;
+};
 
 // ---------- APIs ----------
 let API_ROWS = [], DEAD_AFTER = 5;
@@ -226,7 +240,8 @@ function userRow(u, extra = "") {
     <td style="white-space:nowrap">${extra}
       <button class="btn yc" data-card="yellow" data-id="${u.id}">Yellow card</button>
       <button class="btn rc" data-card="red" data-id="${u.id}">Red card</button>
-      ${u.banned ? `<button class="btn btn-ghost" data-unban="${u.id}">Unsuspend</button>` : ""}</td></tr>`;
+      ${u.banned ? `<button class="btn btn-ghost" data-unban="${u.id}">Unsuspend</button>` : ""}
+      ${u.email_verified === 0 ? `<button class="btn btn-ghost" data-verify="${u.id}">Confirm email</button>` : ""}</td></tr>`;
 }
 document.addEventListener("change", async (e) => {
   const g = e.target.dataset.grant;
@@ -239,6 +254,7 @@ document.addEventListener("click", async (e) => {
     await api(`/api/admin/users/${b.dataset.id}/card`, { method: "POST", body: { level: b.dataset.card } });
     refreshCurrent();
   }
+  if (b.dataset.verify) { await api(`/api/admin/users/${b.dataset.verify}/verify`, { method: "POST" }); refreshCurrent(); }
   if (b.dataset.unban) { await api("/api/admin/users/" + b.dataset.unban, { method: "POST", body: { banned: false } }); refreshCurrent(); }
   if (b.dataset.access) { e.preventDefault(); showAccess(b.dataset.access, b.dataset.email); }
 });
@@ -272,7 +288,7 @@ async function loadPromos() {
       const expired = p.expires_at && p.expires_at < Date.now();
       const full = p.max_uses && p.used_count >= p.max_uses;
       const st = !p.active ? '<span class="muted">Off</span>' : expired ? '<span class="neg">Expired</span>' : full ? '<span class="wrn">All used</span>' : '<span class="pos">Active</span>';
-      return `<tr><td><b>${esc(p.code)}</b></td><td>+${p.days} days ${esc(p.plan)}</td>
+      return `<tr><td><b>${esc(p.code)}</b></td><td>+${p.days} free days</td>
         <td>${p.used_count}${p.max_uses ? " / " + p.max_uses : " (no limit)"}</td>
         <td>${p.expires_at ? new Date(p.expires_at).toLocaleDateString() : "never"}</td><td>${st}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost" data-ptoggle="${p.id}" data-on="${p.active ? 0 : 1}">${p.active ? "Turn off" : "Turn on"}</button>
@@ -283,7 +299,7 @@ $("#promoForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
   try {
-    await api("/api/admin/promos", { method: "POST", body: { code: f.code.value, days: f.days.value, plan: f.plan.value, max_uses: f.max_uses.value, expires: f.expires.value } });
+    await api("/api/admin/promos", { method: "POST", body: { code: f.code.value, days: f.days.value, max_uses: f.max_uses.value, expires: f.expires.value } });
     f.code.value = ""; $("#promoErr").textContent = ""; loadPromos();
   } catch (err) { $("#promoErr").textContent = err.message; }
 };
