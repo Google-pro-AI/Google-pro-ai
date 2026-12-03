@@ -54,7 +54,7 @@ export default {
   maxMessagesPerMinute: 10,
   maxInputChars: 6000,
   historyMessages: 12,
-  maxOutputTokens: 2000,
+  maxOutputTokens: 4000,   // room for "thinking" models to think and still answer
 
   // ---------------- Account sharing ----------------
   // More devices than this within the window → automatic yellow warning.

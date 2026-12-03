@@ -30,23 +30,41 @@ export function orderCandidates(list, tiers, hard) {
   return [...ready, ...cooling];
 }
 
-async function callEndpoint(env, ep, messages, onDelta, maxTokens = C.maxOutputTokens) {
+// Builds the request body. Each provider has small differences:
+//  - OpenAI's newer models refuse "max_tokens" and need "max_completion_tokens".
+//  - "Thinking" models (Gemini 3, GPT-5, gpt-oss…) think before answering; we ask them to think briefly.
+function requestBody(ep, messages, maxTokens) {
+  const url = ep.base_url;
+  const body = { model: ep.model, stream: true, messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages] };
+  if (url.includes("api.openai.com")) {
+    body.max_completion_tokens = maxTokens;
+    if (/^(gpt-5|o\d)/.test(ep.model)) body.reasoning_effort = "low";
+  } else body.max_tokens = maxTokens;
+  if (url.includes("generativelanguage.googleapis.com") && /gemini-(3|[4-9])/.test(ep.model)) body.reasoning_effort = "low";
+  if (url.includes("api.groq.com") && /gpt-oss/.test(ep.model)) body.reasoning_effort = "low";
+  if (!url.includes("api.anthropic.com")) body.stream_options = { include_usage: true };
+  return body;
+}
+
+// Calls one API. onDelta(text) receives the visible answer.
+// test = true: only checks that the key + model work (any real reply counts, even "thinking").
+async function callEndpoint(env, ep, messages, onDelta, opts = {}) {
   const started = Date.now();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), C.firstTokenTimeoutMs);
-  let firstTokenMs = null, outChars = 0, usage = null;
+  const timeoutMs = opts.test ? 30000 : C.firstTokenTimeoutMs;
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let firstTokenMs = null, alive = false, outChars = 0, usage = null, finish = null;
   try {
     const res = await fetch(`${ep.base_url.replace(/\/$/, "")}/chat/completions`, {
       method: "POST", signal: ctrl.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await decrypt(env, ep.api_key_enc)}` },
-      body: JSON.stringify({
-        model: ep.model, stream: true, max_tokens: maxTokens,
-        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
-        stream_options: { include_usage: true },
-      }),
+      headers: {
+        "Content-Type": "application/json", Authorization: `Bearer ${await decrypt(env, ep.api_key_enc)}`,
+        "HTTP-Referer": "https://aipropass.online", "X-Title": C.brandName, // used by OpenRouter
+      },
+      body: JSON.stringify(requestBody(ep, messages, opts.maxTokens || C.maxOutputTokens)),
     });
     if (!res.ok) {
-      const e = new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const e = new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
       e.rateLimited = res.status === 429;
       throw e;
     }
@@ -63,20 +81,26 @@ async function callEndpoint(env, ep, messages, onDelta, maxTokens = C.maxOutputT
         const data = line.slice(5).trim();
         if (data === "[DONE]") continue;
         let j; try { j = JSON.parse(data); } catch { continue; }
-        if (j.error) throw new Error("API error: " + JSON.stringify(j.error).slice(0, 200));
-        const delta = j.choices?.[0]?.delta?.content;
-        if (delta) {
-          if (firstTokenMs === null) { firstTokenMs = Date.now() - started; clearTimeout(timer); }
-          outChars += delta.length;
-          await onDelta(delta);
+        if (j.error) throw new Error("API error: " + JSON.stringify(j.error).slice(0, 300));
+        const ch = j.choices?.[0];
+        const d = ch?.delta || {};
+        if (d.reasoning || d.reasoning_content || d.content || ch?.finish_reason) {
+          if (!alive) { alive = true; clearTimeout(timer); } // it's answering (maybe still thinking)
+        }
+        if (ch?.finish_reason) finish = ch.finish_reason;
+        if (d.content) {
+          if (firstTokenMs === null) firstTokenMs = Date.now() - started;
+          outChars += d.content.length;
+          await onDelta(d.content);
         }
         if (j.usage) usage = { input: j.usage.prompt_tokens || 0, output: j.usage.completion_tokens || 0 };
       }
     }
-    if (firstTokenMs === null) throw new Error("Empty answer");
+    if (opts.test && alive) firstTokenMs ??= Date.now() - started; // the key and model work
+    if (firstTokenMs === null) throw new Error(finish === "length" ? "The model used all its tokens thinking and gave no answer" : "Empty answer from the API");
   } catch (e) {
-    e.partial = firstTokenMs !== null;
-    if (ctrl.signal.aborted && firstTokenMs === null) e.message = `Timed out (no answer in ${C.firstTokenTimeoutMs / 1000}s)`;
+    e.partial = !opts.test && firstTokenMs !== null;
+    if (ctrl.signal.aborted && !alive) e.message = `Timed out (no answer in ${timeoutMs / 1000}s)`;
     throw e;
   } finally { clearTimeout(timer); }
   if (!usage) {
@@ -128,6 +152,6 @@ export async function route(env, { userId, tiers, hard, messages, onDelta }) {
 
 export async function testEndpoint(env, ep) {
   let text = "";
-  const r = await callEndpoint(env, ep, [{ role: "user", content: "Reply with just: OK" }], (d) => { text += d; }, 20);
+  const r = await callEndpoint(env, ep, [{ role: "user", content: "Say hello in one short sentence." }], (d) => { text += d; }, { test: true, maxTokens: 300 });
   return { ok: true, reply: text.slice(0, 100), firstTokenMs: r.firstTokenMs };
 }
