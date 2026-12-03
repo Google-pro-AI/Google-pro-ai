@@ -322,8 +322,9 @@ on("POST", "/admin/apis", admin, async (ctx) => {
   if (listStatus === 401 || listStatus === 403)
     return json({ error: `${tool.name} rejected this key (it's wrong, deleted or has no access). Create a new key on the provider's website and paste it again.` }, 400);
   let lastErr = "";
+  const tried = [];
   for (const model of models) {
-    const ep = { id: 0, base_url: tool.baseUrl, api_key_enc: enc, model };
+    const ep = { id: 0, tool: tool.id, base_url: tool.baseUrl, api_key_enc: enc, model };
     try {
       const r = await ai.testEndpoint(ctx.env, ep);
       const name = String(b.name || "").trim().slice(0, 80) || tool.name;
@@ -333,13 +334,18 @@ on("POST", "/admin/apis", admin, async (ctx) => {
       return json({ ok: true, id: res.meta.last_row_id, model, tool: tool.name, switched, firstTokenMs: r.firstTokenMs });
     } catch (e) {
       lastErr = String(e.message);
+      tried.push(`${model}: ${lastErr.slice(0, 120)}`);
       if (/HTTP 40[13]/.test(lastErr)) break; // key problem: other models won't help
     }
   }
-  return json({ error: friendlyError(lastErr, tool.name) }, 400);
+  console.error("add api failed", tool.id, tried);
+  return json({ error: friendlyError(lastErr, tool.name), details: tried }, 400);
 });
 
 function friendlyError(m, toolName) {
+  return friendlyText(m, toolName) + (m ? ` [${m.slice(0, 160)}]` : "");
+}
+function friendlyText(m, toolName) {
   if (/HTTP 401|HTTP 403|incorrect api key|invalid api key|unauthorized/i.test(m)) return `${toolName} rejected this key (wrong, deleted or no access). Create a new key and try again.`;
   if (/HTTP 402|insufficient|quota|billing|credit/i.test(m)) return `This ${toolName} account has no credit left or reached its limit. Add credit, or use a free AI (Groq, OpenRouter, Gemini).`;
   if (/HTTP 429|rate/i.test(m)) return `${toolName} says too many requests right now. Wait a minute and try again.`;
