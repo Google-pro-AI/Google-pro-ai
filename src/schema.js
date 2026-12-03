@@ -1,4 +1,4 @@
-// Created automatically from schema.sql. The app runs these on start (safe to repeat).
+// Created from schema.sql. The app runs these on start (safe to repeat).
 export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS users ( id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'free', plan_expires_at INTEGER, banned INTEGER NOT NULL DEFAULT 0, lang TEXT, created_at INTEGER NOT NULL )",
   "CREATE TABLE IF NOT EXISTS sessions ( token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL )",
@@ -20,5 +20,15 @@ export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS user_access ( user_id INTEGER NOT NULL, ip TEXT NOT NULL, device_id TEXT NOT NULL, user_agent TEXT, country TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, hits INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (user_id, ip, device_id) )",
   "CREATE INDEX IF NOT EXISTS idx_access_time ON user_access(last_seen)",
   "CREATE TABLE IF NOT EXISTS warnings ( id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, acknowledged INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL )",
-  "CREATE INDEX IF NOT EXISTS idx_warn_user ON warnings(user_id, created_at)"
+  "CREATE INDEX IF NOT EXISTS idx_warn_user ON warnings(user_id, created_at)",
+  "CREATE TABLE IF NOT EXISTS promo_codes ( id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, plan TEXT NOT NULL DEFAULT 'basic', days INTEGER NOT NULL DEFAULT 30, max_uses INTEGER NOT NULL DEFAULT 0, used_count INTEGER NOT NULL DEFAULT 0, expires_at INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL )",
+  "CREATE TABLE IF NOT EXISTS promo_redemptions ( code_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (code_id, user_id) )"
+];
+
+// Changes to tables that already exist. Each runs once; "duplicate column" errors are ignored.
+// email_verified defaults to 1 so accounts created before this feature stay usable.
+export const MIGRATIONS = [
+  "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1",
+  "ALTER TABLE users ADD COLUMN verify_token TEXT",
+  "ALTER TABLE users ADD COLUMN verify_sent_at INTEGER"
 ];

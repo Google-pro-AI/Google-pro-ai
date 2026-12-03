@@ -110,3 +110,26 @@ CREATE TABLE IF NOT EXISTS warnings (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_warn_user ON warnings(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS promo_codes (
+  id INTEGER PRIMARY KEY,
+  code TEXT UNIQUE NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'basic',
+  days INTEGER NOT NULL DEFAULT 30,
+  max_uses INTEGER NOT NULL DEFAULT 0,      -- 0 = unlimited
+  used_count INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,                       -- NULL = never
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS promo_redemptions (
+  code_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (code_id, user_id)
+);
+
+-- Added later (applied automatically by the app):
+-- ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1;
+-- ALTER TABLE users ADD COLUMN verify_token TEXT;
+-- ALTER TABLE users ADD COLUMN verify_sent_at INTEGER;

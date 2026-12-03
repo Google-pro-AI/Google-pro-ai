@@ -45,6 +45,7 @@ h3{margin-bottom:10px}
     <button data-p="apis">AI APIs</button>
     <button data-p="users">Users</button>
     <button data-p="sharing">Account sharing <span class="badge" id="shareBadge" hidden></span></button>
+    <button data-p="promos">Promo codes</button>
     <button data-p="payments">Payments</button>
   </div>
 
@@ -85,6 +86,29 @@ h3{margin-bottom:10px}
     <div class="card tbl"><table id="suspects"></table></div>
   </div>
 
+  <!-- PROMO CODES -->
+  <div class="pane" id="p-promos">
+    <div class="card" style="margin-bottom:20px;max-width:720px">
+      <h3>Create a promo code</h3>
+      <p class="small">Customers type the code in <b>Plans → Have a promo code?</b> and get free days. Each customer can use a code once. Someone already on a higher plan keeps their plan and just gets the extra days.</p>
+      <form id="promoForm" autocomplete="off">
+        <div class="row2">
+          <div><label>Code</label><input name="code" placeholder="e.g. FREEMONTH" style="text-transform:uppercase" required></div>
+          <div><label>Free days</label><input name="days" type="number" min="1" value="30" required></div>
+          <div><label>Plan</label><select name="plan"><option value="basic">Basic</option><option value="plus">Plus</option></select></div>
+        </div>
+        <div class="row2">
+          <div><label>Max uses <span class="small">(0 = unlimited)</span></label><input name="max_uses" type="number" min="0" value="100"></div>
+          <div><label>Expires on <span class="small">(optional)</span></label><input name="expires" type="date"></div>
+        </div>
+        <div class="err" id="promoErr"></div>
+        <button class="btn btn-primary">Create code</button>
+      </form>
+    </div>
+    <h3>Your codes</h3>
+    <div class="card tbl"><table id="promos"></table></div>
+  </div>
+
   <!-- PAYMENTS -->
   <div class="pane" id="p-payments">
     <div class="card tbl"><table id="pays"></table></div>
@@ -108,7 +132,7 @@ async function api(path, opts = {}) {
 }
 
 // ---------- Tabs ----------
-const loaders = { overview: loadOverview, apis: loadApis, users: loadUsers, sharing: loadSharing, payments: loadPayments };
+const loaders = { overview: loadOverview, apis: loadApis, users: loadUsers, sharing: loadSharing, promos: loadPromos, payments: loadPayments };
 $("#tabs").onclick = (e) => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
@@ -194,7 +218,7 @@ async function loadUsers() {
 }
 function userRow(u, extra = "") {
   const active = u.plan_expires_at > Date.now();
-  return `<tr><td>${esc(u.email)}${u.banned ? ' <span class="neg">(suspended)</span>' : ""}</td>
+  return `<tr><td>${esc(u.email)}${u.banned ? ' <span class="neg">(suspended)</span>' : ""}${u.email_verified === 0 ? ' <span class="small wrn">(email not confirmed)</span>' : ""}</td>
     <td>${active ? esc(u.plan) : "free"}</td><td>${u.plan_expires_at ? new Date(u.plan_expires_at).toLocaleDateString() : "–"}</td>
     <td>${u.msgs ?? "–"}</td><td>${u.cost !== undefined ? money(u.cost, 3) : "–"}</td>
     <td><a href="#" data-access="${u.id}" data-email="${esc(u.email)}">${u.ips} IPs / ${u.devices} devices</a></td>
@@ -240,10 +264,42 @@ async function loadSharing() {
     (d.suspects.map((u) => userRow({ ...u, msgs: undefined, cost: undefined })).join("") || '<tr><td colspan="8" class="muted">No suspicious accounts right now. 👍</td></tr>');
 }
 
+// ---------- Promo codes ----------
+async function loadPromos() {
+  const rows = await api("/api/admin/promos");
+  $("#promos").innerHTML = "<tr><th>Code</th><th>Gives</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr>" +
+    (rows.map((p) => {
+      const expired = p.expires_at && p.expires_at < Date.now();
+      const full = p.max_uses && p.used_count >= p.max_uses;
+      const st = !p.active ? '<span class="muted">Off</span>' : expired ? '<span class="neg">Expired</span>' : full ? '<span class="wrn">All used</span>' : '<span class="pos">Active</span>';
+      return `<tr><td><b>${esc(p.code)}</b></td><td>+${p.days} days ${esc(p.plan)}</td>
+        <td>${p.used_count}${p.max_uses ? " / " + p.max_uses : " (no limit)"}</td>
+        <td>${p.expires_at ? new Date(p.expires_at).toLocaleDateString() : "never"}</td><td>${st}</td>
+        <td style="white-space:nowrap"><button class="btn btn-ghost" data-ptoggle="${p.id}" data-on="${p.active ? 0 : 1}">${p.active ? "Turn off" : "Turn on"}</button>
+        <button class="btn btn-ghost" data-pdel="${p.id}">Delete</button></td></tr>`;
+    }).join("") || '<tr><td colspan="6" class="muted">No codes yet.</td></tr>');
+}
+$("#promoForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api("/api/admin/promos", { method: "POST", body: { code: f.code.value, days: f.days.value, plan: f.plan.value, max_uses: f.max_uses.value, expires: f.expires.value } });
+    f.code.value = ""; $("#promoErr").textContent = ""; loadPromos();
+  } catch (err) { $("#promoErr").textContent = err.message; }
+};
+$("#promos").onclick = async (e) => {
+  const b = e.target;
+  if (b.dataset.ptoggle) { await api("/api/admin/promos/" + b.dataset.ptoggle, { method: "POST", body: { active: b.dataset.on === "1" } }); loadPromos(); }
+  if (b.dataset.pdel) {
+    if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Sure?"; return; }
+    await api("/api/admin/promos/" + b.dataset.pdel, { method: "DELETE" }); loadPromos();
+  }
+};
+
 // ---------- Payments ----------
 async function loadPayments() {
   const rows = await api("/api/admin/payments");
-  const mName = { usdt_bsc: "USDT BSC", manual: "Manual grant" };
+  const mName = { usdt_bsc: "USDT BSC", manual: "Manual grant", promo: "Promo code" };
   $("#pays").innerHTML = "<tr><th>#</th><th>Email</th><th>Method</th><th>Product</th><th>Amount</th><th>Status</th><th>Order ID</th><th>Created</th><th>Paid</th></tr>" +
     (rows.map((p) => `<tr><td>${p.id}</td><td>${esc(p.email)}</td><td>${mName[p.method] || esc(p.method)}</td><td>${esc(p.product_id)}</td>
       <td>${money(p.amount_usd)}</td><td class="${p.status === "paid" ? "pos" : p.status === "pending" ? "" : "neg"}">${esc(p.status)}</td>

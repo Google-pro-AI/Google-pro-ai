@@ -7,14 +7,18 @@ import * as pay from "../../src/payments.js";
 import * as sharing from "../../src/sharing.js";
 import { difficultyScore } from "../../src/difficulty.js";
 import { LANGS } from "../../src/i18n.js";
-import { SCHEMA } from "../../src/schema.js";
+import { SCHEMA, MIGRATIONS } from "../../src/schema.js";
+import { emailReady, sendEmail, confirmEmail } from "../../src/email.js";
 import { providerFromKey, modelCandidates } from "../../src/models.js";
 
 // Creates the database tables automatically the first time (nothing to run by hand).
 let schemaReady = null;
 function ensureSchema(env) {
   if (!env.DB) throw new Error("Database not connected: add the D1 binding named DB (see README).");
-  if (!schemaReady) schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q))).catch((e) => { schemaReady = null; throw e; });
+  if (!schemaReady) schemaReady = (async () => {
+    await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+    for (const m of MIGRATIONS) { try { await env.DB.prepare(m).run(); } catch { /* already applied */ } }
+  })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
 }
 
@@ -108,13 +112,20 @@ on("POST", "/signup", async (ctx) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("INVALID_EMAIL");
   if (password.length < 8) return err("SHORT_PASSWORD");
   if (await ctx.env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) return err("EMAIL_EXISTS");
-  const lang = LANGS.includes(b.lang) ? b.lang : null;
-  const r = await ctx.env.DB.prepare("INSERT INTO users (email, password_hash, lang, created_at) VALUES (?,?,?,?)")
-    .bind(email, await hashPassword(password), lang, Date.now()).run();
+  const lang = LANGS.includes(b.lang) ? b.lang : "en";
+  const needsVerify = emailReady(ctx.env);
+  const token = needsVerify ? randomHex(24) : null;
+  const r = await ctx.env.DB.prepare("INSERT INTO users (email, password_hash, lang, email_verified, verify_token, verify_sent_at, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(email, await hashPassword(password), lang, needsVerify ? 0 : 1, token, needsVerify ? Date.now() : null, Date.now()).run();
   const user = { id: r.meta.last_row_id };
   await startSession(ctx, user.id);
   await sharing.track(ctx.env, ctx.request, user, ctx.deviceId);
-  return json({ ok: true });
+  let emailSent = false;
+  if (needsVerify) {
+    try { await sendEmail(ctx.env, { to: email, ...confirmEmail(lang, `${baseUrl(ctx)}/api/verify?token=${token}`) }); emailSent = true; }
+    catch (e) { console.error("confirmation email failed:", e.message); }
+  }
+  return json({ ok: true, verify: needsVerify, emailSent });
 });
 on("POST", "/login", async (ctx) => {
   await loadUser(ctx);
@@ -135,6 +146,50 @@ on("POST", "/logout", async (ctx) => {
   return json({ ok: true });
 });
 
+// ---------------- Email confirmation ----------------
+on("GET", "/verify", async (ctx) => {
+  const token = ctx.url.searchParams.get("token") || "";
+  const r = /^[a-f0-9]{48}$/.test(token)
+    ? await ctx.env.DB.prepare("UPDATE users SET email_verified = 1, verify_token = NULL WHERE verify_token = ?").bind(token).run() : null;
+  return Response.redirect(`${baseUrl(ctx)}/app?${r && r.meta.changes ? "verified=1" : "verify=invalid"}`, 302);
+});
+on("POST", "/verify/resend", async (ctx) => {
+  const u = await loadUser(ctx);
+  if (!u) return err("LOGIN_REQUIRED", 401);
+  if (u.email_verified) return json({ ok: true, already: true });
+  if (u.verify_sent_at && Date.now() - u.verify_sent_at < 60e3) return err("WAIT", 429);
+  const token = u.verify_token || randomHex(24);
+  await ctx.env.DB.prepare("UPDATE users SET verify_token = ?, verify_sent_at = ? WHERE id = ?").bind(token, Date.now(), u.id).run();
+  try { await sendEmail(ctx.env, { to: u.email, ...confirmEmail(u.lang || "en", `${baseUrl(ctx)}/api/verify?token=${token}`) }); }
+  catch (e) { console.error("resend email failed:", e.message); return err("EMAIL_FAILED", 502); }
+  return json({ ok: true });
+});
+
+// ---------------- Promo codes ----------------
+const PLAN_RANK = { free: 0, basic: 1, plus: 2 };
+on("POST", "/promo/redeem", auth, async (ctx) => {
+  const { env, user: u } = ctx, DB = env.DB;
+  if (!u.email_verified) return err("EMAIL_NOT_VERIFIED", 403);
+  if (await tooMany(ctx, "promo", 10, 3600e3)) return err("TOO_MANY_ATTEMPTS", 429);
+  const code = String((await body(ctx)).code || "").trim().toUpperCase();
+  const p = code ? await DB.prepare("SELECT * FROM promo_codes WHERE code = ? AND active = 1").bind(code).first() : null;
+  if (!p) return err("PROMO_INVALID");
+  if (p.expires_at && p.expires_at < Date.now()) return err("PROMO_EXPIRED");
+  if (await DB.prepare("SELECT 1 FROM promo_redemptions WHERE code_id = ? AND user_id = ?").bind(p.id, u.id).first()) return err("PROMO_USED");
+  // Count the use only if there is still room (safe even if two people redeem at the same moment).
+  const take = await DB.prepare("UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ? AND (max_uses = 0 OR used_count < max_uses)").bind(p.id).run();
+  if (!take.meta.changes) return err("PROMO_LIMIT");
+  try { await DB.prepare("INSERT INTO promo_redemptions (code_id, user_id, created_at) VALUES (?,?,?)").bind(p.id, u.id, Date.now()).run(); }
+  catch { await DB.prepare("UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ?").bind(p.id).run(); return err("PROMO_USED"); }
+  // Add the free days. Someone already on a higher plan keeps it.
+  const cur = L.currentPlan(u);
+  const plan = PLAN_RANK[cur] > PLAN_RANK[p.plan] ? cur : p.plan;
+  await pay.extendPlan(env, u.id, { plan, days: p.days });
+  await DB.prepare("INSERT INTO payments (user_id, order_id, method, product_id, amount_usd, status, created_at, paid_at) VALUES (?,?,?,?,?,?,?,?)")
+    .bind(u.id, `P${u.id}${randomHex(5)}`, "promo", `${p.code} (+${p.days}d ${plan})`, 0, "paid", Date.now(), Date.now()).run();
+  return json({ ok: true, days: p.days, plan });
+});
+
 // ---------------- Public ----------------
 on("GET", "/public", async (ctx) => json({
   brandName: C.brandName, supportEmail: C.supportEmail, whatsappNumber: C.whatsappNumber,
@@ -151,6 +206,7 @@ on("GET", "/me", auth, async (ctx) => {
   return json({
     email: u.email, isAdmin: isAdmin(env, u), plan: L.currentPlan(u), planExpiresAt: u.plan_expires_at,
     usage: await L.usageSummary(env, u), warning: warning || null, aiReady: ready,
+    emailVerified: !!u.email_verified,
   });
 });
 on("POST", "/warnings/:id/ack", auth, async (ctx) => {
@@ -186,6 +242,7 @@ on("POST", "/chat", auth, async (ctx) => {
   const { env, user: u } = ctx;
   const b = await body(ctx);
   const text = String(b.message || "").trim();
+  if (!u.email_verified) return err("EMAIL_NOT_VERIFIED", 403);
   if (!text) return err("EMPTY");
   if (text.length > C.maxInputChars) return err("TOO_LONG", 400, { max: C.maxInputChars });
   const t = Date.now();
@@ -376,10 +433,35 @@ on("POST", "/admin/apis/:id/test", admin, async (ctx) => {
   }
 });
 
+on("GET", "/admin/promos", admin, async (ctx) => json((await ctx.env.DB.prepare("SELECT * FROM promo_codes ORDER BY id DESC").all()).results));
+on("POST", "/admin/promos", admin, async (ctx) => {
+  const b = await body(ctx);
+  const code = String(b.code || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return json({ error: "Code must be 3–30 letters or numbers (no spaces)." }, 400);
+  const days = Math.round(Number(b.days) || 0);
+  if (days < 1 || days > 3650) return json({ error: "Free days must be between 1 and 3650." }, 400);
+  const plan = ["basic", "plus"].includes(b.plan) ? b.plan : "basic";
+  const maxUses = Math.max(0, Math.round(Number(b.max_uses) || 0));
+  const expires = b.expires ? Date.parse(b.expires + "T23:59:59Z") : null;
+  if (await ctx.env.DB.prepare("SELECT 1 FROM promo_codes WHERE code = ?").bind(code).first()) return json({ error: "This code already exists." }, 400);
+  await ctx.env.DB.prepare("INSERT INTO promo_codes (code, plan, days, max_uses, expires_at, created_at) VALUES (?,?,?,?,?,?)")
+    .bind(code, plan, days, maxUses, Number.isFinite(expires) ? expires : null, Date.now()).run();
+  return json({ ok: true });
+});
+on("POST", "/admin/promos/:id", admin, async (ctx) => {
+  const b = await body(ctx);
+  await ctx.env.DB.prepare("UPDATE promo_codes SET active = ? WHERE id = ?").bind(b.active ? 1 : 0, ctx.params.id).run();
+  return json({ ok: true });
+});
+on("DELETE", "/admin/promos/:id", admin, async (ctx) => {
+  await ctx.env.DB.prepare("DELETE FROM promo_codes WHERE id = ?").bind(ctx.params.id).run();
+  return json({ ok: true });
+});
+
 on("GET", "/admin/users", admin, async (ctx) => {
   const ms = L.monthStart(), win = Date.now() - C.sharing.windowHours * 3600e3;
   const q = `%${String(ctx.url.searchParams.get("q") || "").toLowerCase()}%`;
-  return json((await ctx.env.DB.prepare(`SELECT u.id, u.email, u.plan, u.plan_expires_at, u.banned, u.lang, u.created_at,
+  return json((await ctx.env.DB.prepare(`SELECT u.id, u.email, u.plan, u.plan_expires_at, u.banned, u.lang, u.created_at, u.email_verified,
       (SELECT COUNT(*) FROM usage_log l WHERE l.user_id = u.id AND l.created_at >= ?1) msgs,
       (SELECT COALESCE(SUM(cost_usd),0) FROM usage_log l WHERE l.user_id = u.id AND l.created_at >= ?1) cost,
       (SELECT COUNT(DISTINCT ip) FROM user_access a WHERE a.user_id = u.id AND a.last_seen >= ?2) ips,

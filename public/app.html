@@ -55,6 +55,11 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .notice.ok{background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.35);color:var(--ok)}
 .yellow{display:none;background:#facc15;color:#1a1300;padding:14px 18px;font-weight:600;font-size:14px;gap:12px;align-items:center}
 .yellow.on{display:flex}
+.verify{display:none;background:rgba(34,211,238,.12);border-bottom:1px solid rgba(34,211,238,.35);color:var(--text);padding:12px 18px;font-size:14px;gap:12px;align-items:center}
+.verify.on{display:flex}
+.verify button{background:var(--g2);color:#04131a;border:0;border-radius:8px;padding:8px 14px;font:700 13px inherit;font-family:inherit;cursor:pointer;flex:none}
+.promo{display:flex;gap:8px;margin-top:18px;align-items:center;flex-wrap:wrap}
+.promo input{flex:1;min-width:160px;text-transform:uppercase}
 .yellow button{background:#1a1300;color:#facc15;border:0;border-radius:8px;padding:8px 14px;font:700 13px inherit;font-family:inherit;cursor:pointer;flex:none}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
 .modal.on{display:flex}
@@ -108,6 +113,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
     </div>
   </aside>
   <main>
+    <div class="verify" id="verifyBar"><span style="flex:1" id="verifyText" dir="auto"></span><button id="resendBtn" data-i18n="verify.resend">Resend email</button></div>
     <div class="yellow" id="yellow"><span style="flex:1" id="yellowText"></span><button id="ackBtn" data-i18n="app.understand">I understand</button></div>
     <div class="topbar">
       <button class="btn btn-ghost btn-sm" id="menuBtn">☰</button>
@@ -134,6 +140,12 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
     <p class="muted" data-i18n="plans.sub"></p>
     <div class="plans" id="planList"></div>
     <div class="err" id="payErr"></div>
+    <form class="promo" id="promoForm">
+      <b data-i18n="promo.title" style="width:100%">Have a promo code?</b>
+      <input name="code" data-i18n-ph="promo.placeholder" placeholder="Enter your code" autocomplete="off" dir="ltr">
+      <button class="btn btn-ghost btn-sm" data-i18n="promo.apply">Apply</button>
+    </form>
+    <div id="promoMsg" style="font-size:14px;margin-top:8px"></div>
   </div>
 </div>
 
@@ -199,6 +211,8 @@ function renderMe() {
   $("#meters").innerHTML = `<div class="meter"><div class="row"><span>${esc(t(u.period === "trial" ? "app.trial" : "app.today"))}</span><span>${u.used}/${u.limit}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
   if (ME.warning) { $("#yellowText").textContent = warningText(ME.warning); $("#yellow").classList.add("on"); }
   if (!ME.aiReady) notice(t("err.NO_AI"));
+  $("#verifyBar").classList.toggle("on", !ME.emailVerified);
+  if (!ME.emailVerified) $("#verifyText").textContent = t("verify.banner", { email: ME.email });
 }
 $("#ackBtn").onclick = async () => { await api(`/api/warnings/${ME.warning.id}/ack`, { method: "POST" }); $("#yellow").classList.remove("on"); ME.warning = null; };
 
@@ -290,7 +304,7 @@ function openPlans() {
       <li>${P.pro ? "✓ " + t("plan.fPro", { n: P.pro }) : "– " + t("plan.fNoPro")}</li></ul>
       <button class="btn btn-primary btn-sm" data-buy="${p.id}">${esc(t("plans.pay", { price: p.priceUsd }))}</button></div>`;
   }).join("") : `<p class="err">${esc(t("plans.notReady"))}</p>`;
-  $("#payErr").textContent = "";
+  $("#payErr").textContent = ""; $("#promoMsg").textContent = "";
   $("#plansModal").classList.add("on");
 }
 window.openPlans = openPlans;
@@ -320,6 +334,27 @@ async function waitForPayment(orderId) {
   }
 }
 
+// ---------- Email confirmation ----------
+$("#resendBtn").onclick = async () => {
+  const b = $("#resendBtn"); b.disabled = true;
+  try { const r = await api("/api/verify/resend", { method: "POST" }); if (r.already) { ME.emailVerified = true; renderMe(); } else notice(t("verify.sent"), "ok"); }
+  catch (err) { notice(err.message); }
+  setTimeout(() => (b.disabled = false), 60000);
+};
+
+// ---------- Promo code ----------
+$("#promoForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const code = e.target.code.value.trim(); if (!code) return;
+  const msg = $("#promoMsg");
+  try {
+    const r = await api("/api/promo/redeem", { method: "POST", body: { code } });
+    msg.className = ""; msg.style.color = "var(--ok)"; msg.textContent = t("promo.done", { n: r.days });
+    e.target.code.value = "";
+    ME = await api("/api/me"); renderMe();
+  } catch (err) { msg.style.color = "var(--bad)"; msg.textContent = err.message; }
+};
+
 // ---------- Boot ----------
 async function boot() {
   PUB = PUB || await api("/api/public");
@@ -336,6 +371,8 @@ async function boot() {
   renderMe(); newChat();
   if (params.get("order")) waitForPayment(params.get("order"));
   if (params.get("cancelled")) notice(t("pay.cancelled"));
+  if (params.get("verified")) notice(t("verify.done"), "ok");
+  if (params.get("verify") === "invalid" && !ME.emailVerified) notice(t("verify.invalid"));
   if (params.get("buy")) openPlans();
   history.replaceState(null, "", "/app");
 }
